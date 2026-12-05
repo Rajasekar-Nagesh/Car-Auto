@@ -203,19 +203,31 @@ export function createNav(ctx) {
   compass.hidden = !view.canRotate;
   const needle = compass.querySelector('svg');
   view.on('rotate', (b) => { needle.style.transform = `rotate(${-b}deg)`; });
+  // Tap: heading-up (map turns with the car, compass blue) <-> north-up.
+  // If you rotated the map by hand in north-up mode, the first tap straightens it.
   compass.addEventListener('click', () => {
-    if (route) {
-      headingUp = !headingUp;
-      store.set('headingUp', headingUp);
-      toast(headingUp ? 'Heading up: the map turns with the car' : 'North up');
-      if (!headingUp) view.resetNorth();
-      follow = true;
-      el.recenter.hidden = true;
-    } else {
+    if (!headingUp && Math.round(view.getBearing()) !== 0) {
+      view.resetNorth();
+      return;
+    }
+    setHeadingUpMode(!headingUp, true);
+  });
+  function setHeadingUpMode(on, announce) {
+    headingUp = !!on;
+    store.set('headingUp', headingUp);
+    compass.classList.toggle('active', headingUp);
+    if (announce) toast(headingUp ? 'Heading up: the map turns with the car' : 'North up');
+    follow = true;
+    el.recenter.hidden = true;
+    if (headingUp && pos) {
+      camBearing = pos.heading || 0;
+      view.follow([pos.lat, pos.lon], { bearing: camBearing, pitch: route ? 45 : 0, offsetY: route ? mapEl.clientHeight * 0.35 : 0 });
+    } else if (!headingUp) {
       view.resetNorth();
     }
-  });
-  const headingUpActive = () => view.canRotate && headingUp && !!route && follow;
+  }
+  compass.classList.toggle('active', headingUp);
+  const headingUpActive = () => view.canRotate && headingUp && follow;
   const lerpAngle = (a, b, k) => a + ((((b - a) % 360) + 540) % 360 - 180) * k;
 
   function ingest(fix, source) {
@@ -283,8 +295,8 @@ export function createNav(ctx) {
         const zoom = view.getZoom() < 14 ? 16 : null;
         if (headingUpActive()) {
           camBearing = lerpAngle(camBearing, pos?.heading || 0, 0.12);
-          // car sits low on screen with the road ahead visible, tilted
-          view.follow(shown, { zoom, bearing: camBearing, pitch: 45, offsetY: mapEl.clientHeight * 0.35 });
+          // navigating: car low on screen, road ahead visible, tilted; otherwise flat
+          view.follow(shown, { zoom, bearing: camBearing, pitch: route ? 45 : 0, offsetY: route ? mapEl.clientHeight * 0.35 : 0 });
         } else {
           view.follow(shown, { zoom });
         }
@@ -423,7 +435,8 @@ export function createNav(ctx) {
     pendingDest = null;
     view.setRoute(null);
     view.setDest(null);
-    if (view.canRotate && view.getBearing() !== 0) view.resetNorth();
+    if (view.canRotate && !headingUp && view.getBearing() !== 0) view.resetNorth();
+    else if (view.canRotate && headingUp && shown) view.follow(shown, { pitch: 0, offsetY: 0 });
     el.banner.hidden = true;
     el.trip.hidden = true;
     document.body.classList.remove('navigating');
@@ -703,11 +716,7 @@ export function createNav(ctx) {
     searchAndGo,
     getRouteCoords: () => route?.coords || null,
     getHeadingUp: () => headingUp,
-    setHeadingUp(on) {
-      headingUp = !!on;
-      store.set('headingUp', headingUp);
-      if (!headingUp) view.resetNorth();
-    },
+    setHeadingUp(on) { setHeadingUpMode(on, false); },
     // Show search results for a spoken or typed place (the driver picks one).
     search(q) {
       el.searchInput.value = q;

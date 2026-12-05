@@ -115,6 +115,12 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_VOICE) {
+            val text = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (resultCode == RESULT_OK && !text.isNullOrBlank()) bridge.emitVoice("final", text)
+            else bridge.emitVoice("error", "no-match")
+            return
+        }
         if (requestCode != REQ_FILES) {
             @Suppress("DEPRECATION")
             super.onActivityResult(requestCode, resultCode, data)
@@ -130,6 +136,19 @@ class MainActivity : Activity() {
         data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
         if (uris.isEmpty()) data.data?.let { uris.add(it) }
         callback.onReceiveValue(uris.toTypedArray())
+    }
+
+    /** Voice input through whatever voice screen the stereo has (when no speech service is built in). */
+    fun startVoiceInput(lang: String): Boolean {
+        val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a place or a command")
+        if (intent.resolveActivity(packageManager) == null) return false
+        return runCatching {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_VOICE)
+        }.isSuccess
     }
 
     /** Back closes the open app inside the dashboard; it never exits (car launcher). */
@@ -189,5 +208,6 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_PERMS = 1
         private const val REQ_FILES = 2
+        private const val REQ_VOICE = 4
     }
 }

@@ -550,3 +550,6 @@ body.night-map.map-vector .maplibregl-canvas { filter: invert(1) hue-rotate(180d
 .map-offline span { color: var(--muted); font-size: 0.9rem; }
 .offline-progress { margin: 10px 0 4px; height: 6px; }
 #offline-card select { flex: 1; }
+
+.fab.compass.active { background: var(--primary); }
+.fab.compass.active svg path:last-child { fill: var(--on-primary); }
