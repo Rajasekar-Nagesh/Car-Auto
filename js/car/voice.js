@@ -1,7 +1,7 @@
 // Hands-free voice commands (Web Speech API; needs an internet connection
 // on most Android devices).
 
-import { $, toast, fmtClock } from '../common.js';
+import { $, toast, fmtClock, openExternal } from '../common.js';
 
 export function parseCommand(text) {
   const t = text.toLowerCase().trim().replace(/[.!?]+$/, '');
@@ -92,12 +92,36 @@ export function createVoice(ctx) {
     nativeActive = false;
     close();
   }
+
+  // Plain-language reasons (Android SpeechRecognizer error codes).
+  let offeredInstall = false;
+  function voiceError(code) {
+    dictateCb = null; // a failed map search must not swallow the next voice command
+    const msg = {
+      'no-match': "Didn't catch that. Try again.",
+      'not-allowed': 'Allow the microphone for Car-Auto Dash, then try again.',
+      'error-1': 'Voice needs internet: connect the stereo to your phone\'s hotspot.',
+      'error-2': 'Voice needs internet: connect the stereo to your phone\'s hotspot.',
+      'error-4': 'Voice service not responding. Check the internet connection.',
+      'error-3': "The stereo's microphone isn't available.",
+      'error-8': 'Voice is busy. Try again in a moment.',
+    }[code];
+    if (msg) return toast(msg, 5000);
+    if (code === 'unavailable') {
+      if (!offeredInstall && confirm("Voice needs Google's speech service, which isn't on this stereo.\n\nOpen the Play Store to install the Google app?")) {
+        openExternal('https://play.google.com/store/apps/details?id=com.google.android.googlequicksearchbox');
+      }
+      offeredInstall = true;
+      return toast('Voice needs the Google app on the stereo. You can still type in the search bar.', 6000);
+    }
+    toast('Voice recognition failed. Try again.', 4000);
+  }
   ctx.bus.on('native:voice', (ev) => {
     if (!nativeActive) return;
     if (ev.partial) transcript.textContent = ev.partial;
     if (ev.error) {
       finishNative();
-      toast(ev.error === 'no-match' ? "Didn't catch that" : ev.error === 'not-allowed' ? 'Microphone permission denied' : 'Voice recognition unavailable');
+      voiceError(ev.error);
     } else if (ev.final != null) {
       finishNative();
       handleFinal(ev.final || '');
@@ -133,6 +157,7 @@ export function createVoice(ctx) {
       return;
     }
     if (!SR) {
+      dictateCb = null;
       toast('Voice commands are not supported in this browser. Use Chrome on Android.', 5000);
       return;
     }
@@ -152,8 +177,7 @@ export function createVoice(ctx) {
       if (e.results[e.results.length - 1].isFinal) finalText = r;
     };
     rec.onerror = (e) => {
-      if (e.error === 'not-allowed') toast('Microphone permission denied');
-      else if (e.error === 'network') toast('Voice commands need an internet connection');
+      voiceError({ 'not-allowed': 'not-allowed', network: 'error-2', 'no-speech': 'no-match', 'audio-capture': 'error-3' }[e.error] || 'other');
     };
     rec.onend = () => {
       rec = null;

@@ -542,6 +542,29 @@ async function mockNetwork(context) {
     check((await dash.textContent('#route-preview')).includes('Phoe Mall'), 'tapping a suggestion opens the route preview');
     await dash.click('#route-preview [data-act=cancel]');
 
+    // Voice search failure must not swallow the next voice command
+    await dash.evaluate(() => { window.CarAutoNative.startVoice = () => setTimeout(() => window.carautoNative.onEvent({ type: 'voice', error: 'error-2' }), 30); });
+    await dash.click('#nav-search-mic');
+    await dash.waitForFunction(() => /internet/i.test(document.querySelector('#toast')?.textContent || ''));
+    check(true, 'voice failure explains the reason (needs internet)');
+    await dash.evaluate(() => { window.CarAutoNative.startVoice = () => setTimeout(() => window.carautoNative.onEvent({ type: 'voice', final: 'open music' }), 30); });
+    await dash.click('#btn-voice');
+    await dash.waitForSelector('#view-music:not([hidden])');
+    check(true, 'next voice command still runs after a failed voice search');
+    await dash.click('.taskbar [data-view=home]');
+
+    // Compass toggles heading-up / north-up even without a route
+    await dash.evaluate(() => window.carauto.ctx.nav.setHeadingUp(false));
+    await dash.click('#btn-compass');
+    check(await dash.evaluate(() => window.carauto.ctx.nav.getHeadingUp()) === true && await dash.evaluate(() => document.querySelector('#btn-compass').classList.contains('active')), 'compass turns heading-up on (no route needed), shown in blue');
+    await dash.evaluate(() => window.carauto.ctx.nav.ingest({ lat: 12.9716, lon: 77.5946, heading: 90, speed: 8, acc: 5, time: Date.now() }, 'device'));
+    await dash.waitForTimeout(1500);
+    const hb = await dash.evaluate(() => window.carauto.ctx.nav.map.getBearing());
+    check(Math.abs(hb) > 20, `heading-up turns the map with the car (bearing ${Math.round(hb)}°)`);
+    await dash.click('#btn-compass');
+    await dash.waitForTimeout(600);
+    check(Math.round(await dash.evaluate(() => window.carauto.ctx.nav.map.getBearing())) === 0 && !(await dash.evaluate(() => window.carauto.ctx.nav.getHeadingUp())), 'compass back to north-up');
+
     // Play via Bluetooth (stereo's Bluetooth app)
     await dash.click('.taskbar [data-view=music]');
     await dash.click('#music-tabs [data-tab=bt]');

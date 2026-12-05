@@ -55,7 +55,7 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
 
     private fun emitMedia(cmd: String) = emit(JSONObject().put("type", "media").put("cmd", cmd))
 
-    private fun emitVoice(key: String, value: String) = emit(JSONObject().put("type", "voice").put(key, value))
+    fun emitVoice(key: String, value: String) = emit(JSONObject().put("type", "voice").put(key, value))
 
     /** Direct local-network link to Car-Auto Link on the phone (no internet needed). */
     private val lan = LanServer(activity) { event -> emit(event) }
@@ -216,7 +216,8 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
     fun startVoice(lang: String) {
         main.post {
             if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
-                emitVoice("error", "unavailable")
+                // No built-in speech service: try the stereo's own voice input screen.
+                if (!activity.startVoiceInput(lang)) emitVoice("error", "unavailable")
                 return@post
             }
             if (Build.VERSION.SDK_INT >= 23 &&
