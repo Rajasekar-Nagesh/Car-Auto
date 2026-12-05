@@ -327,6 +327,16 @@
             <select id="set-units"><option value="km">Kilometers (km/h)</option><option value="mi">Miles (mph)</option></select>
           </label>
           <label class="switch"><input type="checkbox" id="set-awake"> Keep screen on</label>
+          <div id="voice-engine-row" hidden>
+            <label class="field">Voice recognition
+              <select id="set-voice-engine">
+                <option value="auto">Auto (Google if available, else offline)</option>
+                <option value="google">Google speech service</option>
+                <option value="offline">Offline voice (no internet needed)</option>
+              </select>
+            </label>
+            <div class="row wrap"><span class="muted small" id="voice-engine-status"></span><button class="btn small" id="btn-voice-download" hidden>Download offline voice (36 MB)</button></div>
+          </div>
           <div class="row">
             <button class="btn" id="btn-fullscreen">Full screen</button>
             <button class="btn primary" id="btn-install" hidden>Install app</button>

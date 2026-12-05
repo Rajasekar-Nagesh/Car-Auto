@@ -553,6 +553,31 @@ async function mockNetwork(context) {
     check(true, 'next voice command still runs after a failed voice search');
     await dash.click('.taskbar [data-view=home]');
 
+    // Stereo voice service that never answers: timeout, then offer offline voice
+    await dash.evaluate(() => {
+      window.CarAutoNative.startVoice = () => window.__log.push('voice:start'); // never responds
+      window.CarAutoNative.voiceStatus = () => JSON.stringify({ google: true, offline: false, downloading: false, engine: 'auto' });
+      window.CarAutoNative.downloadOfflineVoice = () => window.__log.push('voice:download');
+      window.CarAutoNative.setVoiceEngine = (e) => window.__log.push(`voice:engine:${e}`);
+    });
+    await dash.click('#nav-search-mic');
+    check(await dash.isVisible('#voice-overlay') && /Starting voice/.test(await dash.textContent('#voice-transcript')), 'map mic opens the voice panel ("Starting voice…")');
+    await dash.click('#nav-search-mic'); // tapping again restarts instead of silently closing
+    check(await dash.isVisible('#voice-overlay'), 'second tap on the map mic starts again (no silent close)');
+    const dlgMsg = await new Promise((resolve) => {
+      const t = setTimeout(() => { dash.off('dialog', onDlg); resolve(null); }, 15000);
+      async function onDlg(d) {
+        const m = d.message();
+        if (/didn't respond/.test(m)) { clearTimeout(t); dash.off('dialog', onDlg); await d.accept(); resolve(m); } else await d.dismiss(); // e.g. the one-time now-playing question
+      }
+      dash.on('dialog', onDlg);
+    });
+    check(/didn't respond/.test(dlgMsg || '') && /offline voice/i.test(dlgMsg || ''), 'no answer from the stereo voice service: offers offline voice');
+    await dash.waitForFunction(() => window.__log.includes('voice:download'));
+    await dash.evaluate(() => window.carautoNative.onEvent({ type: 'voiceModel', progress: 100, done: true }));
+    await dash.waitForFunction(() => window.__log.includes('voice:engine:offline'));
+    check(true, 'after download, offline voice becomes the voice engine');
+
     // Compass toggles heading-up / north-up even without a route
     await dash.evaluate(() => window.carauto.ctx.nav.setHeadingUp(false));
     await dash.click('#btn-compass');

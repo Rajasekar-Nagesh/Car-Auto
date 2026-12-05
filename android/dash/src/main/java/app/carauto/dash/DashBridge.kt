@@ -215,7 +215,22 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
     @JavascriptInterface
     fun startVoice(lang: String) {
         main.post {
-            if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
+            if (Build.VERSION.SDK_INT >= 23 &&
+                activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+            ) {
+                activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 3)
+                emitVoice("error", "not-allowed")
+                return@post
+            }
+            // Offline engine when chosen (or when Google's isn't on this stereo and the model is there).
+            val engine = prefs.getString(KEY_VOICE_ENGINE, "auto")
+            val google = SpeechRecognizer.isRecognitionAvailable(activity)
+            if (engine == "offline" || (engine == "auto" && !google && OfflineVoice.ready(activity))) {
+                if (OfflineVoice.ready(activity)) OfflineVoice.start(activity) { k, v -> emitVoice(k, v) }
+                else emitVoice("error", "offline-model")
+                return@post
+            }
+            if (!google) {
                 // No built-in speech service: try the stereo's own voice input screen.
                 if (!activity.startVoiceInput(lang)) emitVoice("error", "unavailable")
                 return@post
@@ -231,7 +246,7 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
             val r = SpeechRecognizer.createSpeechRecognizer(activity)
             recognizer = r
             r.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onReadyForSpeech(params: Bundle?) = emitVoice("ready", "google")
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
@@ -268,8 +283,29 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
 
     @JavascriptInterface
     fun stopVoice() {
-        main.post { recognizer?.cancel() }
+        main.post {
+            recognizer?.cancel()
+            OfflineVoice.stop()
+        }
     }
+
+    /** {google: speech service present, offline: model downloaded, engine, downloading} */
+    @JavascriptInterface
+    fun voiceStatus(): String = JSONObject()
+        .put("google", SpeechRecognizer.isRecognitionAvailable(activity))
+        .put("offline", OfflineVoice.ready(activity))
+        .put("downloading", OfflineVoice.isDownloading())
+        .put("engine", prefs.getString(KEY_VOICE_ENGINE, "auto"))
+        .toString()
+
+    @JavascriptInterface
+    fun setVoiceEngine(engine: String) {
+        prefs.edit().putString(KEY_VOICE_ENGINE, engine).apply()
+    }
+
+    /** Download the offline voice model (~36 MB); progress as "voiceModel" events. */
+    @JavascriptInterface
+    fun downloadOfflineVoice() = OfflineVoice.download(activity) { event -> emit(event) }
 
     // ---- Media state (for steering-wheel buttons) ----
 
@@ -368,5 +404,6 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
     companion object {
         const val PREFS = "carauto"
         const val KEY_AUTOSTART = "autostart"
+        const val KEY_VOICE_ENGINE = "voiceEngine"
     }
 }

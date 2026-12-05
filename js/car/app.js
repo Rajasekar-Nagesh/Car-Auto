@@ -550,6 +550,33 @@ bindSetting('#set-voice', 'voiceGuidance');
 bindSetting('#set-gps', 'gpsSource', { after: broadcastState });
 bindSetting('#set-theme', 'theme', { after: applyTheme });
 bindSetting('#set-awake', 'keepAwake', { after: (v) => v && keepAwake(true) });
+// Voice recognition engine (stereo app): Google, offline (Vosk) or auto.
+if (native?.voiceStatus) {
+  $('#voice-engine-row').hidden = false;
+  const sel = $('#set-voice-engine');
+  const renderVoice = () => {
+    let st = {};
+    try { st = JSON.parse(native.voiceStatus()); } catch { /* ignore */ }
+    sel.value = st.engine || 'auto';
+    $('#voice-engine-status').textContent = `Google speech: ${st.google ? 'available' : 'not on this stereo'} · Offline voice: ${st.downloading ? 'downloading…' : st.offline ? 'ready' : 'not downloaded'}`;
+    $('#btn-voice-download').hidden = !!st.offline || !!st.downloading;
+  };
+  renderVoice();
+  sel.addEventListener('change', () => {
+    native.setVoiceEngine(sel.value);
+    if (sel.value === 'offline' && !JSON.parse(native.voiceStatus()).offline) $('#btn-voice-download').click();
+    renderVoice();
+  });
+  $('#btn-voice-download').addEventListener('click', () => {
+    if (confirm('Download offline voice? About 36 MB, once. Works without Google and without internet.')) {
+      native.downloadOfflineVoice();
+      setTimeout(renderVoice, 300);
+    }
+  });
+  bus.on('voice:status', renderVoice);
+  bus.on('native:voiceModel', (ev) => { if (ev.done || ev.error) renderVoice(); });
+}
+
 // Map ⚙ button: open Settings at the map card.
 $('#btn-map-settings').addEventListener('click', () => {
   showView('settings');
