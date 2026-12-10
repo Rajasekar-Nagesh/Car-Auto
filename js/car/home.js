@@ -120,6 +120,25 @@ export function createHome(ctx) {
   }
   el.linkTile.addEventListener('click', (e) => { if (e.target.closest('[data-pair]')) ctx.showView('settings'); });
 
+  // Swipeable left column (media card ↔ trip & suggestions), with page dots.
+  const pager = $('#side-pager');
+  const dots = [...document.querySelectorAll('#pager-dots i')];
+  let page = 0;
+  pager?.addEventListener('scroll', () => {
+    const p = Math.round(pager.scrollLeft / Math.max(1, pager.clientWidth));
+    if (p !== page) { page = p; dots.forEach((d, i) => d.classList.toggle('on', i === p)); }
+  }, { passive: true });
+
+  // Phone link status under the clock on the rail.
+  const railStatus = $('#rail-status');
+  const PHONE_IC = '<svg viewBox="0 0 24 24"><path d="M16 1H8a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm-4 21a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4-4H8V4h8z"/></svg>';
+  ctx.bus.on('link', ({ count }) => {
+    if (!railStatus) return;
+    railStatus.classList.toggle('on', !!count);
+    railStatus.innerHTML = count ? PHONE_IC : '';
+    railStatus.title = count ? 'Phone connected' : 'No phone connected';
+  });
+
   ctx.bus.on('nav', renderNav);
   ctx.bus.on('contacts', renderQuick);
   ctx.bus.on('link', renderLink);

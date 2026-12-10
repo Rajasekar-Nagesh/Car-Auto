@@ -88,10 +88,69 @@ export function createVoice(ctx) {
   // Android app on the stereo: native speech recognition.
   const native = window.CarAutoNative?.startVoice ? window.CarAutoNative : null;
   let nativeActive = false;
+  let readyTimer = 0;
+  let gotSignal = false;
+  let pendingPrompt = '';
   function finishNative() {
     nativeActive = false;
+    clearTimeout(readyTimer);
     close();
   }
+
+  function startNative(prompt) {
+    nativeActive = true;
+    gotSignal = false;
+    pendingPrompt = prompt || 'Listening… speak now';
+    speechSynthesis?.cancel();
+    ctx.music.duck(true);
+    overlay.hidden = false;
+    transcript.textContent = 'Starting voice…';
+    // Some stereos have a speech service that never answers: don't wait forever.
+    clearTimeout(readyTimer);
+    readyTimer = setTimeout(() => {
+      if (nativeActive && !gotSignal) {
+        native.stopVoice();
+        finishNative();
+        voiceError('no-response');
+      }
+    }, 7000);
+    native.startVoice(navigator.language || 'en-US');
+  }
+
+  // Offline voice (Car-Auto Dash 2.0+): works without Google or internet.
+  function offerOffline(reason) {
+    if (!native?.downloadOfflineVoice) {
+      if (!offeredInstall && confirm(`${reason}\n\nOpen the Play Store to install the Google app (it provides voice recognition)?`)) {
+        openExternal('https://play.google.com/store/apps/details?id=com.google.android.googlequicksearchbox');
+      }
+      offeredInstall = true;
+      return toast('You can still type in the search bar.', 5000);
+    }
+    let st = {};
+    try { st = JSON.parse(native.voiceStatus()); } catch { /* old app */ }
+    if (st.offline && st.engine !== 'offline') {
+      native.setVoiceEngine('offline');
+      return toast(`${reason} Switched to offline voice: tap the mic again.`, 6000);
+    }
+    if (st.downloading) return toast('Offline voice is still downloading…', 4000);
+    if (confirm(`${reason}\n\nDownload offline voice? About 36 MB, once. It works without Google and without internet.`)) {
+      native.downloadOfflineVoice();
+      toast('Downloading offline voice…', 4000);
+    } else {
+      toast('You can still type in the search bar.', 5000);
+    }
+  }
+
+  let lastPct = -10;
+  ctx.bus.on('native:voiceModel', (ev) => {
+    if (ev.error) return toast(`Offline voice download failed: ${ev.error}. Check the internet connection and try again.`, 7000);
+    if (ev.done) {
+      native.setVoiceEngine('offline');
+      ctx.bus.emit('voice:status');
+      return toast('✓ Offline voice ready. Tap the mic and speak.', 6000);
+    }
+    if (ev.progress - lastPct >= 10) { lastPct = ev.progress; toast(`Downloading offline voice… ${ev.progress}%`, 3000); }
+  });
 
   // Plain-language reasons (Android SpeechRecognizer error codes).
   let offeredInstall = false;
@@ -107,17 +166,16 @@ export function createVoice(ctx) {
       'error-8': 'Voice is busy. Try again in a moment.',
     }[code];
     if (msg) return toast(msg, 5000);
-    if (code === 'unavailable') {
-      if (!offeredInstall && confirm("Voice needs Google's speech service, which isn't on this stereo.\n\nOpen the Play Store to install the Google app?")) {
-        openExternal('https://play.google.com/store/apps/details?id=com.google.android.googlequicksearchbox');
-      }
-      offeredInstall = true;
-      return toast('Voice needs the Google app on the stereo. You can still type in the search bar.', 6000);
-    }
+    if (code === 'unavailable') return offerOffline("This stereo has no voice recognition service.");
+    if (code === 'no-response') return offerOffline("The stereo's voice service didn't respond.");
+    if (code === 'offline-model') return offerOffline('Offline voice needs its language file.');
     toast('Voice recognition failed. Try again.', 4000);
   }
   ctx.bus.on('native:voice', (ev) => {
     if (!nativeActive) return;
+    gotSignal = true;
+    clearTimeout(readyTimer);
+    if (ev.ready) transcript.textContent = pendingPrompt;
     if (ev.partial) transcript.textContent = ev.partial;
     if (ev.error) {
       finishNative();
@@ -140,6 +198,13 @@ export function createVoice(ctx) {
     }
   }
   function dictate(cb, prompt = 'Speak your reply…') {
+    if (native) {
+      // Always a fresh start (never toggles a stuck session off).
+      if (nativeActive) { native.stopVoice(); finishNative(); }
+      dictateCb = cb;
+      startNative(prompt);
+      return;
+    }
     dictateCb = cb;
     listen();
     transcript.textContent = prompt;
@@ -148,12 +213,7 @@ export function createVoice(ctx) {
   function listen() {
     if (native) {
       if (nativeActive) { native.stopVoice(); finishNative(); return; }
-      nativeActive = true;
-      speechSynthesis?.cancel();
-      ctx.music.duck(true);
-      overlay.hidden = false;
-      transcript.textContent = 'Listening…';
-      native.startVoice(navigator.language || 'en-US');
+      startNative();
       return;
     }
     if (!SR) {

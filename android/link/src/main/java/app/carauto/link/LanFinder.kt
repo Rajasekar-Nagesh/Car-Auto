@@ -20,6 +20,8 @@ object LanFinder {
         val msg = "CARAUTO?$wanted".toByteArray()
         return runCatching {
             DatagramSocket().use { sock ->
+                // On the car's Wi-Fi (joined just for Car-Auto): search there.
+                CarWifi.network?.let { n -> runCatching { n.bindSocket(sock) } }
                 sock.broadcast = true
                 sock.soTimeout = 350
                 val targets = broadcastTargets()

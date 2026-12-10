@@ -553,3 +553,74 @@ body.night-map.map-vector .maplibregl-canvas { filter: invert(1) hue-rotate(180d
 
 .fab.compass.active { background: var(--primary); }
 .fab.compass.active svg path:last-child { fill: var(--on-primary); }
+
+/* ================= Android Auto style (landscape) =================
+ * Left: tall media card with full album art. Middle: map. Right: app rail
+ * (clock, status, notifications, app icons, mic, app grid). */
+@media (min-aspect-ratio: 1001/1000) {
+  body.car { grid-template-columns: 1fr var(--tb); padding: var(--gap) 0 var(--gap) var(--gap); }
+  body.car .taskbar { order: 2; }
+  .dash { grid-template-columns: minmax(260px, 31%) 1fr; }
+  .dash .side-cards { order: -1; }
+  .tb-btn.active::before { left: auto; right: -10px; }
+  .call-bar { left: calc(31% + var(--gap) * 2 + 16px); }
+}
+.side-cards { position: relative; display: block !important; min-height: 0; overflow: hidden; border-radius: var(--radius); }
+.side-pager {
+  position: absolute; inset: 0; display: flex; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain;
+}
+.side-pager::-webkit-scrollbar { display: none; }
+.side-page { flex: 0 0 100%; height: 100%; scroll-snap-align: start; display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
+.side-page > .media-card { flex: 1; }
+.side-info .ctx-card { flex: 1; min-height: 0; }
+.side-info .trip-card { grid-template-columns: 1fr 1fr; }
+.pager-dots { position: absolute; top: 18px; right: 20px; z-index: 3; display: flex; gap: 6px; pointer-events: none; }
+.pager-dots i { width: 8px; height: 8px; border-radius: 50%; background: #fff6; transition: background-color .15s; }
+.pager-dots i.on { background: #fff; }
+
+/* Media card: album art fills the card, text and controls at the bottom */
+.media-card { justify-content: flex-end; gap: 14px; padding: 22px; background: var(--surface); }
+.media-card .media-bg { inset: 0; filter: none; }
+.media-card.has-art .media-bg { opacity: 1; }
+.media-shade { position: absolute; inset: 0; background: linear-gradient(180deg, #0000 25%, #000a 60%, #000e 100%); opacity: 0; transition: opacity .3s; }
+.media-card.has-art .media-shade { opacity: 1; }
+.media-top { position: absolute; top: 16px; left: 18px; right: 60px; display: flex; }
+.src-badge { max-width: 100%; padding: 6px 12px; border-radius: 999px; background: #0008; font-size: 0.8rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media-card .media-head { flex-direction: column; align-items: flex-start; gap: 14px; margin-top: auto; }
+.media-card.has-art .media-head .art { display: none; }
+.media-card .media-head .meta { width: 100%; }
+.media-card .media-head b {
+  font-size: 1.55rem; line-height: 1.2; font-weight: 600; white-space: normal;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-shadow: 0 1px 6px #0008;
+}
+.media-card .media-head span { color: #ddd; font-size: 1rem; margin-top: 2px; }
+.media-card .controls { justify-content: flex-start; gap: 10px; }
+.media-card .ctl.main { width: auto; min-width: 128px; height: 64px; border-radius: 999px; background: #f6d2ad; color: #3b2410; flex: 0 1 140px; }
+.media-card .ctl { color: #fff; }
+.media-card .np-progress { margin: 0; }
+@media (max-height: 560px) {
+  .media-card .media-head b { font-size: 1.25rem; }
+  .media-card .ctl.main { height: 54px; min-width: 104px; }
+}
+
+/* Rail: AA-style round app icons */
+.tb-status { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--muted); font-size: 0.75rem; min-height: 24px; }
+.tb-status svg { width: 22px; height: 22px; fill: currentColor; }
+.tb-status.on { color: var(--good); }
+.tb-apps .tb-btn { width: 64px; height: 64px; }
+.tb-apps .tb-btn svg { width: 32px; height: 32px; }
+.tb-btn.app-maps { background: #fff; }
+.tb-btn.app-maps svg { color: #34a853; }
+.tb-btn.app-music { background: #e53935; }
+.tb-btn.app-music svg { color: #fff; }
+.tb-btn.app-phone { background: #1e8e3e; }
+.tb-btn.app-phone svg { color: #fff; }
+.tb-btn[data-view=home] { background: var(--surface-2); }
+.tb-btn.active { box-shadow: 0 0 0 3px var(--primary); }
+@media (max-height: 560px) { .tb-apps .tb-btn { width: 54px; height: 54px; } .tb-apps .tb-btn svg { width: 28px; height: 28px; } }
+.tb-btn.active::before { display: none; }
+.media-card .controls { gap: 4px; }
+.media-card .ctl.main { flex: 1 1 auto; min-width: 0; max-width: 150px; }
+.media-card .ctl:not(.main) { flex: none; width: 56px; }
+.tb-clock { font-size: 1.05rem; white-space: nowrap; }

@@ -23,8 +23,10 @@ android {
         applicationId = "app.carauto.dash"
         minSdk = 21
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 13
+        versionName = "2.2"
+        // Offline voice engine ships native code: only the two CPU types car stereos use.
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
     signingConfigs {
@@ -66,4 +68,10 @@ android {
         abortOnError = false
         checkReleaseBuilds = false
     }
+}
+
+dependencies {
+    // Offline voice recognition (no Google speech service needed)
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
 }

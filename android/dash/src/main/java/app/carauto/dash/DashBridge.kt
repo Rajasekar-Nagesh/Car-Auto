@@ -128,11 +128,17 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
      * Many stereos only route Bluetooth sound once their own Bluetooth music
      * app has been opened: open it, then come straight back to Car-Auto.
      */
+    @Volatile var pendingBtSwitch = false
+
     @JavascriptInterface
     fun switchToBluetooth(): Boolean {
         val app = DashMedia.findBluetoothApp(activity) ?: return false
         val launch = activity.packageManager.getLaunchIntentForPackage(app.first) ?: return false
         main.post {
+            // While another app is on screen, don't pull you out of it: switch
+            // the next time Car-Auto comes to the front.
+            if (!activity.foreground) { pendingBtSwitch = true; return@post }
+            pendingBtSwitch = false
             runCatching { activity.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             main.postDelayed({
                 runCatching {
@@ -215,7 +221,22 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
     @JavascriptInterface
     fun startVoice(lang: String) {
         main.post {
-            if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
+            if (Build.VERSION.SDK_INT >= 23 &&
+                activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+            ) {
+                activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 3)
+                emitVoice("error", "not-allowed")
+                return@post
+            }
+            // Offline engine when chosen (or when Google's isn't on this stereo and the model is there).
+            val engine = prefs.getString(KEY_VOICE_ENGINE, "auto")
+            val google = SpeechRecognizer.isRecognitionAvailable(activity)
+            if (engine == "offline" || (engine == "auto" && !google && OfflineVoice.ready(activity))) {
+                if (OfflineVoice.ready(activity)) OfflineVoice.start(activity) { k, v -> emitVoice(k, v) }
+                else emitVoice("error", "offline-model")
+                return@post
+            }
+            if (!google) {
                 // No built-in speech service: try the stereo's own voice input screen.
                 if (!activity.startVoiceInput(lang)) emitVoice("error", "unavailable")
                 return@post
@@ -231,7 +252,7 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
             val r = SpeechRecognizer.createSpeechRecognizer(activity)
             recognizer = r
             r.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onReadyForSpeech(params: Bundle?) = emitVoice("ready", "google")
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
@@ -268,8 +289,29 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
 
     @JavascriptInterface
     fun stopVoice() {
-        main.post { recognizer?.cancel() }
+        main.post {
+            recognizer?.cancel()
+            OfflineVoice.stop()
+        }
     }
+
+    /** {google: speech service present, offline: model downloaded, engine, downloading} */
+    @JavascriptInterface
+    fun voiceStatus(): String = JSONObject()
+        .put("google", SpeechRecognizer.isRecognitionAvailable(activity))
+        .put("offline", OfflineVoice.ready(activity))
+        .put("downloading", OfflineVoice.isDownloading())
+        .put("engine", prefs.getString(KEY_VOICE_ENGINE, "auto"))
+        .toString()
+
+    @JavascriptInterface
+    fun setVoiceEngine(engine: String) {
+        prefs.edit().putString(KEY_VOICE_ENGINE, engine).apply()
+    }
+
+    /** Download the offline voice model (~36 MB); progress as "voiceModel" events. */
+    @JavascriptInterface
+    fun downloadOfflineVoice() = OfflineVoice.download(activity) { event -> emit(event) }
 
     // ---- Media state (for steering-wheel buttons) ----
 
@@ -348,6 +390,8 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
             val intent = when (which) {
                 "overlay" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}"))
                 "home" -> Intent(Settings.ACTION_HOME_SETTINGS)
+                "hotspot" -> Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings")
+                "wifi" -> Intent(Settings.ACTION_WIFI_SETTINGS)
                 else -> Intent(Settings.ACTION_SETTINGS)
             }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
@@ -356,6 +400,34 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
                 runCatching { activity.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
         }
+    }
+
+    /**
+     * The stereo's own Wi-Fi hotspot (name, password, on/off), so a phone that
+     * connects over Bluetooth can join it automatically, like wireless Android
+     * Auto. Reading it is a system-only API on most Android versions; many head
+     * units allow it anyway. Empty name = unknown (type it in Settings instead).
+     */
+    @JavascriptInterface
+    fun hotspotInfo(): String {
+        val wm = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+        val on = runCatching { wm.javaClass.getMethod("isWifiApEnabled").invoke(wm) as Boolean }.getOrNull()
+        var ssid = ""
+        var pass = ""
+        if (Build.VERSION.SDK_INT >= 30) runCatching {
+            val c = wm.javaClass.getMethod("getSoftApConfiguration").invoke(wm)!!
+            ssid = (c.javaClass.getMethod("getSsid").invoke(c) as? String).orEmpty()
+            pass = (c.javaClass.getMethod("getPassphrase").invoke(c) as? String).orEmpty()
+        }
+        if (ssid.isEmpty()) runCatching {
+            @Suppress("DEPRECATION")
+            val c = wm.javaClass.getMethod("getWifiApConfiguration").invoke(wm) as? android.net.wifi.WifiConfiguration
+            @Suppress("DEPRECATION")
+            ssid = c?.SSID.orEmpty().trim('"')
+            @Suppress("DEPRECATION")
+            pass = c?.preSharedKey.orEmpty().trim('"')
+        }
+        return JSONObject().put("ssid", ssid).put("pass", pass).put("on", on ?: JSONObject.NULL).toString()
     }
 
     fun release() {
@@ -368,5 +440,6 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
     companion object {
         const val PREFS = "carauto"
         const val KEY_AUTOSTART = "autostart"
+        const val KEY_VOICE_ENGINE = "voiceEngine"
     }
 }

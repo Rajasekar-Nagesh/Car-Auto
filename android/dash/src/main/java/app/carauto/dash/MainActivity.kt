@@ -3,7 +3,11 @@ package app.carauto.dash
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
@@ -30,6 +34,29 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var bridge: DashBridge
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+
+    /** True while Car-Auto is the app on screen. */
+    var foreground = false
+        private set
+
+    // A phone connected over Bluetooth (or its audio profile came up): tell the
+    // dashboard, which switches the stereo to Bluetooth audio so sound plays
+    // without opening the stereo's Bluetooth music app by hand.
+    private val btReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val state = intent.getIntExtra("android.bluetooth.profile.extra.STATE", -1)
+            val connected = when (intent.action) {
+                BluetoothDevice.ACTION_ACL_CONNECTED -> true
+                else -> state == 2 // BluetoothProfile.STATE_CONNECTED
+            }
+            if (!connected) return
+            val name = runCatching {
+                @Suppress("DEPRECATION")
+                (intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) as? BluetoothDevice)?.name
+            }.getOrNull()
+            bridge.emit(JSONObject().put("type", "btConnected").put("profile", intent.action ?: "").put("name", name ?: ""))
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,6 +113,15 @@ class MainActivity : Activity() {
         }
 
         bridge = DashBridge(this, web)
+        runCatching {
+            val f = IntentFilter().apply {
+                addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+                addAction("android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED")
+                addAction("android.bluetooth.avrcp-controller.profile.action.CONNECTION_STATE_CHANGED")
+            }
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(btReceiver, f, Context.RECEIVER_EXPORTED)
+            else registerReceiver(btReceiver, f)
+        }
         web.addJavascriptInterface(bridge, "CarAutoNative")
         requestMissingPermissions()
         web.loadUrl("$APP_ORIGIN/web/car.html")
@@ -194,12 +230,20 @@ class MainActivity : Activity() {
         super.onResume()
         // Note: onPause deliberately does NOT pause the WebView, so music and
         // voice guidance keep running while you use another app.
+        foreground = true
         web.onResume()
         web.resumeTimers()
         DashMedia.start(this) // picks up notification access granted while away
+        if (bridge.pendingBtSwitch) bridge.switchToBluetooth()
+    }
+
+    override fun onPause() {
+        foreground = false
+        super.onPause()
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(btReceiver) }
         bridge.release()
         web.destroy()
         super.onDestroy()

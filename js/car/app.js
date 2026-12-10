@@ -24,6 +24,10 @@ const DEFAULTS = {
   carName: 'My Car',
   units: 'km',
   voiceGuidance: true,
+  autoBtAudio: true,
+  carWifi: true, // send the stereo's hotspot to phones that connect over Bluetooth
+  hotspotSsid: '',
+  hotspotPass: '', // switch the stereo to Bluetooth audio when the phone connects / plays
   gpsSource: 'auto', // auto | device | phone
   theme: 'auto', // map colors: auto | day | night
   keepAwake: true,
@@ -78,7 +82,7 @@ function showView(name, { fromHistory = false } = {}) {
   $$('.taskbar [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
   if (isDash) nav?.refresh();
   if (name === 'music') music?.onShow();
-  if (name === 'settings') { renderPairing(); offline?.onShow(); }
+  if (name === 'settings') { renderPairing(); offline?.onShow(); renderCarWifi(); }
   if (name === 'messages') renderMessages();
   if (name === 'apps') renderStereoApps();
   if (name === 'vehicle') vehicle?.onShow();
@@ -153,6 +157,12 @@ bus.on('native:lan', (ev) => host?.lanEvent(ev));
 
 // Bluetooth audio info from the stereo's Bluetooth app (Car-Auto Dash).
 bus.on('native:btmedia', ({ media }) => music.setBtMedia(media));
+// Phone connected over Bluetooth: put the stereo on Bluetooth audio right away,
+// so music from any phone app plays without opening the Bluetooth music app.
+bus.on('native:btConnected', () => {
+  clearTimeout(ctx._btSwitch);
+  ctx._btSwitch = setTimeout(() => music.ensureBluetoothAudio({ reason: 'connected' }), 2500);
+});
 if (native?.getBtMedia) {
   try { music.setBtMedia(JSON.parse(native.getBtMedia())); } catch { /* none yet */ }
 }
@@ -441,12 +451,30 @@ function broadcastState() {
 }
 bus.on('nav', debounce(broadcastState, 500));
 
+// The stereo's Wi-Fi hotspot: typed in Settings, else read from the stereo.
+function carWifiInfo() {
+  let det = {};
+  try { det = JSON.parse(native?.hotspotInfo?.() || '{}') || {}; } catch { det = {}; }
+  if (settings.hotspotSsid) return { ssid: settings.hotspotSsid, pass: settings.hotspotPass || '', on: det.on, from: 'settings' };
+  return { ssid: det.ssid || '', pass: det.pass || '', on: det.on, from: det.ssid ? 'stereo' : '' };
+}
+// Phones on the Bluetooth link have ids lan:100000 and up (see BtServer).
+const isBtClient = (id) => typeof id === 'string' && id.startsWith('lan:') && +id.slice(4) >= 100000;
+
 function handlePhoneMessage(msg, reply, id) {
   switch (msg.t) {
     case 'hello':
+      // Like wireless Android Auto: a phone that came in over Bluetooth gets the
+      // stereo's Wi-Fi details and moves the link onto Wi-Fi by itself.
+      if (msg.caps?.wifiJoin && settings.carWifi !== false && isBtClient(id)) {
+        const w = carWifiInfo();
+        if (w.ssid) reply({ t: 'carWifi', ssid: w.ssid, pass: w.pass });
+      }
       if (msg.caps?.native && nativeLinkId !== id) {
+        const moved = nativeLinkId && host?.clients.has(nativeLinkId);
         nativeLinkId = id;
-        toast(`${msg.name || 'Phone'} linked: music, calls and contacts`);
+        if (moved) toast(`${msg.name || 'Phone'} moved to Wi-Fi`);
+        else toast(`${msg.name || 'Phone'} linked: music, calls and contacts`);
         bus.emit('phone:linked', true);
       } else if (!msg.caps?.native) {
         toast(`${msg.name || 'Phone'} connected`);
@@ -547,9 +575,52 @@ function bindSetting(id, key, { parse = (v) => v, after } = {}) {
 bindSetting('#set-carname', 'carName');
 bindSetting('#set-units', 'units', { after: () => { home.refreshUnits(); vehicle.refreshUnits(); setSpeedUnit(); broadcastState(); } });
 bindSetting('#set-voice', 'voiceGuidance');
+bindSetting('#set-bt-audio', 'autoBtAudio');
+bindSetting('#set-car-wifi', 'carWifi');
+bindSetting('#set-hotspot-ssid', 'hotspotSsid', { parse: (v) => v.trim(), after: renderCarWifi });
+bindSetting('#set-hotspot-pass', 'hotspotPass', { after: renderCarWifi });
+function renderCarWifi() {
+  const w = carWifiInfo();
+  const el = $('#car-wifi-status');
+  if (!native?.lanStart) { el.textContent = 'Needs the Car-Auto Dash app on the stereo.'; return; }
+  el.textContent = !w.ssid
+    ? "Couldn't read this stereo's hotspot: type its name and password below."
+    : `${w.from === 'stereo' ? 'Found' : 'Using'} hotspot “${w.ssid}”${w.on === false ? ' — it is OFF: turn it on' : ''}.`;
+  el.className = !w.ssid || w.on === false ? 'small bad' : 'small good';
+}
+$('#btn-hotspot-settings').addEventListener('click', () => native?.openSettings?.('hotspot'));
+$('#btn-hotspot-settings').hidden = !native?.openSettings;
+if (!native?.switchToBluetooth) $('#bt-audio-row').hidden = true;
 bindSetting('#set-gps', 'gpsSource', { after: broadcastState });
 bindSetting('#set-theme', 'theme', { after: applyTheme });
 bindSetting('#set-awake', 'keepAwake', { after: (v) => v && keepAwake(true) });
+// Voice recognition engine (stereo app): Google, offline (Vosk) or auto.
+if (native?.voiceStatus) {
+  $('#voice-engine-row').hidden = false;
+  const sel = $('#set-voice-engine');
+  const renderVoice = () => {
+    let st = {};
+    try { st = JSON.parse(native.voiceStatus()); } catch { /* ignore */ }
+    sel.value = st.engine || 'auto';
+    $('#voice-engine-status').textContent = `Google speech: ${st.google ? 'available' : 'not on this stereo'} · Offline voice: ${st.downloading ? 'downloading…' : st.offline ? 'ready' : 'not downloaded'}`;
+    $('#btn-voice-download').hidden = !!st.offline || !!st.downloading;
+  };
+  renderVoice();
+  sel.addEventListener('change', () => {
+    native.setVoiceEngine(sel.value);
+    if (sel.value === 'offline' && !JSON.parse(native.voiceStatus()).offline) $('#btn-voice-download').click();
+    renderVoice();
+  });
+  $('#btn-voice-download').addEventListener('click', () => {
+    if (confirm('Download offline voice? About 36 MB, once. Works without Google and without internet.')) {
+      native.downloadOfflineVoice();
+      setTimeout(renderVoice, 300);
+    }
+  });
+  bus.on('voice:status', renderVoice);
+  bus.on('native:voiceModel', (ev) => { if (ev.done || ev.error) renderVoice(); });
+}
+
 // Map ⚙ button: open Settings at the map card.
 $('#btn-map-settings').addEventListener('click', () => {
   showView('settings');
