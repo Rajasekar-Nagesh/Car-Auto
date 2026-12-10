@@ -132,12 +132,40 @@ export function createHome(ctx) {
   // Phone link status under the clock on the rail.
   const railStatus = $('#rail-status');
   const PHONE_IC = '<svg viewBox="0 0 24 24"><path d="M16 1H8a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm-4 21a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4-4H8V4h8z"/></svg>';
-  ctx.bus.on('link', ({ count }) => {
+  // Like Android Auto: phone signal bars + network type, battery with level.
+  let linkCount = 0;
+  let status = null;
+  function bars(level) {
+    const lv = Math.max(0, Math.min(4, level ?? 0));
+    return `<svg viewBox="0 0 24 24" class="sig">${[0, 1, 2, 3].map((i) => {
+      const h = 5 + i * 5;
+      return `<rect x="${2 + i * 5.5}" y="${22 - h}" width="4" height="${h}" rx="1" opacity="${i < lv ? 1 : 0.3}"/>`;
+    }).join('')}</svg>`;
+  }
+  function battery(pct, charging) {
+    const p = Math.max(0, Math.min(100, pct));
+    const col = p <= 15 && !charging ? 'var(--bad)' : 'currentColor';
+    return `<svg viewBox="0 0 24 24" class="bat"><rect x="6" y="3" width="12" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="9" y="1" width="6" height="3" rx="1"/>`
+      + `<rect x="8" y="${20 - Math.round(15 * p / 100)}" width="8" height="${Math.round(15 * p / 100)}" fill="${col}"/>${charging ? '<path d="M13 6l-4 7h3l-1 5 4-7h-3z" fill="#000"/>' : ''}</svg>`
+      + `<small>${Math.round(p)}%</small>`;
+  }
+  function renderStatus() {
     if (!railStatus) return;
-    railStatus.classList.toggle('on', !!count);
-    railStatus.innerHTML = count ? PHONE_IC : '';
-    railStatus.title = count ? 'Phone connected' : 'No phone connected';
-  });
+    const s = status;
+    let html = '';
+    if (s && (s.signal != null || s.battery != null)) {
+      if (s.signal != null) html += `<span class="st-sig">${bars(s.signal)}${s.net ? `<small>${escapeHtml(s.net)}</small>` : ''}</span>`;
+      if (s.battery != null) html += `<span class="st-bat">${battery(s.battery, s.charging)}</span>`;
+    } else if (linkCount) {
+      html = PHONE_IC;
+    }
+    railStatus.innerHTML = html;
+    railStatus.classList.toggle('on', !!linkCount || !!s);
+    railStatus.title = s ? [s.carrier, s.net, s.battery != null ? `Battery ${s.battery}%` : ''].filter(Boolean).join(' · ') : linkCount ? 'Phone connected' : 'No phone connected';
+  }
+  ctx.bus.on('link', ({ count }) => { linkCount = count; renderStatus(); });
+  ctx.bus.on('phone:status', (s) => { status = s; renderStatus(); });
+  ctx.bus.on('phone:linked', (on) => { if (!on && status?.from === 'link') { status = null; renderStatus(); } });
 
   ctx.bus.on('nav', renderNav);
   ctx.bus.on('contacts', renderQuick);

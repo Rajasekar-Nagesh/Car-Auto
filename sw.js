@@ -2,7 +2,7 @@
 // dashboard opens instantly, even without signal. Map tiles are cached as you drive (up to a limit) so
 // recently seen areas still show when coverage drops.
 
-const VERSION = 'v9';
+const VERSION = 'v11';
 const SHELL = `carauto-shell-${VERSION}`;
 const TILES = 'carauto-tiles';
 const MAX_TILES = 20000;

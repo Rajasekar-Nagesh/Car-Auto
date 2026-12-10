@@ -49,7 +49,19 @@ function sendContacts() {
   }
 }
 
+// Phone battery and signal for the car's status bar (sent when it changes).
+let lastPhoneStatus = '';
+function pushPhoneStatus(force = false) {
+  if (!native?.getPhoneStatus || !client?.connected) return;
+  const s = native.getPhoneStatus();
+  if (!force && s === lastPhoneStatus) return;
+  lastPhoneStatus = s;
+  client.send({ t: 'phoneStatus', status: parseJson(s, {}) });
+}
+setInterval(() => pushPhoneStatus(), 20000);
+
 function pushNativeState() {
+  pushPhoneStatus(true);
   client.send({ t: 'phoneMedia', media: parseJson(native.getMedia(), null) });
   const call = parseJson(native.getCall(), null);
   if (call && call.state !== 'idle') client.send({ t: 'phoneCall', ...call });

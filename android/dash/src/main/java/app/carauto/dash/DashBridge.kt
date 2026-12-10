@@ -103,6 +103,49 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
     }
 
     /** True once notification access is granted on the stereo (needed for song info). */
+    /** True when Car-Auto is the stereo's default home screen (the Home button opens it). */
+    @JavascriptInterface
+    fun isDefaultHome(): Boolean = runCatching {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        activity.packageManager.resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName == activity.packageName
+    }.getOrDefault(false)
+
+    // Phone battery/signal reported by the stereo's Bluetooth phone connection (HFP).
+    private val agReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val x = intent.extras ?: return
+            val o = JSONObject().put("type", "phoneStatus").put("from", "bluetooth")
+            if (intent.action == "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED") {
+                val b = x.getInt("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
+                if (b < 0) return
+                o.put("battery", b)
+            } else {
+                // HFP indicators: signal 0..5, battery 0..5
+                val sig = x.getInt("android.bluetooth.headsetclient.extra.NETWORK_SIGNAL_STRENGTH", -1)
+                val bat = x.getInt("android.bluetooth.headsetclient.extra.BATTERY_LEVEL", -1)
+                val net = x.getInt("android.bluetooth.headsetclient.extra.NETWORK_STATUS", -1)
+                x.getString("android.bluetooth.headsetclient.extra.OPERATOR_NAME")?.takeIf { it.isNotBlank() }?.let { o.put("carrier", it) }
+                if (sig >= 0) o.put("signal", (sig * 4 + 2) / 5)
+                if (bat >= 0) o.put("battery", bat * 20)
+                if (net == 0) o.put("signal", 0)
+                if (o.length() <= 2) return
+            }
+            emit(o)
+        }
+    }
+
+    init {
+        runCatching {
+            val f = android.content.IntentFilter().apply {
+                addAction("android.bluetooth.headsetclient.profile.action.AG_EVENT")
+                addAction("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED")
+            }
+            if (Build.VERSION.SDK_INT >= 33) activity.registerReceiver(agReceiver, f, Context.RECEIVER_EXPORTED)
+            else activity.registerReceiver(agReceiver, f)
+        }
+    }
+
     @JavascriptInterface
     fun btInfoAllowed(): Boolean = DashMedia.hasAccess(activity)
 
@@ -322,6 +365,7 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
      */
     @JavascriptInterface
     fun setMediaSource(local: Boolean) {
+        if (!local) DashMedia.localPlaying = false
         main.post { session.isActive = local }
     }
 
@@ -346,6 +390,7 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
 
     @JavascriptInterface
     fun setMediaState(title: String, artist: String, playing: Boolean) {
+        DashMedia.localPlaying = playing
         main.post {
             session.setMetadata(
                 MediaMetadata.Builder()
@@ -431,6 +476,7 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
     }
 
     fun release() {
+        runCatching { activity.unregisterReceiver(agReceiver) }
         lan.stop()
         bt.stop()
         recognizer?.destroy()

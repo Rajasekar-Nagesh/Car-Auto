@@ -624,3 +624,9 @@ body.night-map.map-vector .maplibregl-canvas { filter: invert(1) hue-rotate(180d
 .media-card .ctl.main { flex: 1 1 auto; min-width: 0; max-width: 150px; }
 .media-card .ctl:not(.main) { flex: none; width: 56px; }
 .tb-clock { font-size: 1.05rem; white-space: nowrap; }
+.tb-status { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 2px 6px; color: var(--text); max-width: var(--tb); }
+.tb-status.on { color: var(--text); }
+.tb-status > svg { color: var(--good); }
+.tb-status span { display: inline-flex; align-items: center; gap: 1px; }
+.tb-status small { font-size: 0.72rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tb-status .sig, .tb-status .bat { width: 20px; height: 20px; fill: currentColor; }

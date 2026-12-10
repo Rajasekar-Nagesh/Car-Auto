@@ -246,7 +246,7 @@ export function createMusic(ctx) {
       return {
         kind: 'bt',
         name: m?.title || 'Bluetooth audio',
-        sub: m ? [m.artist, 'Bluetooth'].filter(Boolean).join(' · ') : 'Playing from your phone over Bluetooth',
+        sub: m ? [m.artist, 'Bluetooth'].filter(Boolean).join(' · ') : (btMedia?.playing || btPlaying ? 'Playing from your phone over Bluetooth' : 'Paused · Bluetooth'),
         art: m?.art || '',
         playing: btMedia ? !!btMedia.playing : btPlaying,
       };
@@ -453,7 +453,8 @@ export function createMusic(ctx) {
   function render() {
     const d = display();
     const name = d?.name || 'Nothing playing';
-    const sub = d ? d.sub : 'Tap to choose music';
+    const needsAccess = !d && nativeApp?.btInfoAllowed && !nativeApp.btInfoAllowed() && !ctx.phoneLink?.available();
+    const sub = d ? d.sub : needsAccess ? "Tap to show your phone's music here" : 'Tap to choose music';
     el.title.forEach((n) => { n.textContent = name; });
     el.sub.forEach((n) => { n.textContent = sub; });
     const artKey = d?.art || d?.kind || '';
@@ -533,7 +534,14 @@ export function createMusic(ctx) {
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-media]');
     if (b) { ({ toggle, next, prev }[b.dataset.media])?.(); return; }
-    if (e.target.closest('#media-card')) ctx.showView('music');
+    if (e.target.closest('#media-card')) {
+      // Nothing showing and the stereo can't see the phone's music yet: ask for access.
+      if (!display() && nativeApp?.btInfoAllowed && !nativeApp.btInfoAllowed() && !ctx.phoneLink?.available()) {
+        if (confirm("Show what plays on your phone (YouTube, Spotify, Bluetooth…) here?\n\nNext screen: turn on notification access for Car-Auto Dash, then come back.")) nativeApp.allowBtInfo();
+        return;
+      }
+      ctx.showView('music');
+    }
   });
 
   ctx.bus.on('phone:music', (m) => {

@@ -1,8 +1,11 @@
 package app.carauto.dash
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -57,9 +60,102 @@ object DashMedia {
         }
     }
 
+    // ---- Fallbacks for stereos whose Bluetooth app shares no media session ----
+
+    /** Set while Car-Auto itself plays (radio/files), so its own sound isn't mistaken for the phone's. */
+    @Volatile var localPlaying = false
+
+    private var meta: JSONObject? = null // track info from broadcasts
+    private var audioActive = false
+    private var activeCount = 0
+    private var watching = false
+
+    // Many players and stereo Bluetooth apps announce the track with these broadcasts.
+    private val META_ACTIONS = listOf(
+        "com.android.music.metachanged", "com.android.music.playstatechanged",
+        "com.android.music.musicservicecommand", "com.spotify.music.metadatachanged",
+        "com.spotify.music.playbackstatechanged", "com.htc.music.metachanged",
+        "fm.last.android.metachanged", "com.sec.android.app.music.metachanged",
+        "com.miui.player.metachanged", "com.real.IMP.metachanged",
+        "android.bluetooth.avrcp-controller.profile.action.TRACK_EVENT",
+    )
+
+    private val metaReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val x = intent.extras ?: return
+            var title = x.getString("track") ?: x.getString("title") ?: ""
+            var artist = x.getString("artist") ?: ""
+            var playing: Boolean? = if (x.containsKey("playing")) x.getBoolean("playing") else if (x.containsKey("isplaying")) x.getBoolean("isplaying") else null
+            if (intent.action?.startsWith("android.bluetooth.avrcp") == true) {
+                @Suppress("DEPRECATION")
+                val md = x.get("android.bluetooth.avrcp-controller.profile.extra.METADATA") as? MediaMetadata
+                @Suppress("DEPRECATION")
+                val ps = x.get("android.bluetooth.avrcp-controller.profile.extra.PLAYBACK") as? PlaybackState
+                md?.getString(MediaMetadata.METADATA_KEY_TITLE)?.let { title = it }
+                md?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.let { artist = it }
+                ps?.let { playing = it.state == PlaybackState.STATE_PLAYING }
+            }
+            if (title.isBlank() && playing == null) return
+            val prev = meta
+            meta = JSONObject()
+                .put("title", title.ifBlank { prev?.optString("title").orEmpty() })
+                .put("artist", if (title.isBlank()) prev?.optString("artist").orEmpty() else artist)
+                .put("playing", playing ?: prev?.optBoolean("playing", true) ?: true)
+            schedule()
+        }
+    }
+
+    // Sound is playing on the stereo but nobody says what: it's the phone over Bluetooth.
+    private val audioPoll = object : Runnable {
+        override fun run() {
+            val ctx = appContext ?: return
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            val raw = am?.isMusicActive == true && !localPlaying
+            activeCount = if (raw) activeCount + 1 else 0
+            val active = activeCount >= 2 // ignore short sounds (voice prompts)
+            if (active != audioActive && (raw || activeCount == 0)) {
+                audioActive = active
+                if (controller == null) schedule()
+            }
+            main.postDelayed(this, 2000)
+        }
+    }
+
+    private fun watch(app: Context) {
+        if (watching) return
+        watching = true
+        val f = IntentFilter().apply { META_ACTIONS.forEach { addAction(it) } }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(metaReceiver, f, Context.RECEIVER_EXPORTED)
+            else app.registerReceiver(metaReceiver, f)
+        }
+        main.postDelayed(audioPoll, 3000)
+    }
+
+    /** Track info without a media session: from broadcasts, or just "sound is playing". */
+    private fun genericJson(ctx: Context): JSONObject? {
+        val m = meta
+        if (m == null && !audioActive) return null
+        val app = findBluetoothApp(ctx)
+        val title = m?.optString("title").orEmpty()
+        val artist = m?.optString("artist").orEmpty()
+        return JSONObject()
+            .put("title", title)
+            .put("artist", artist)
+            .put("app", app?.second ?: "Bluetooth")
+            .put("pkg", app?.first ?: "bluetooth")
+            .put("bluetooth", true)
+            .put("generic", true)
+            .put("playing", audioActive || (m?.optBoolean("playing", false) == true && !localPlaying))
+            .put("duration", 0L)
+            .put("artKey", "$title|$artist|generic")
+            .put("art", JSONObject.NULL)
+    }
+
     fun start(ctx: Context) {
         val app = ctx.applicationContext
         appContext = app
+        watch(app)
         if (!hasAccess(app)) return
         val msm = app.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return
         manager = msm
@@ -106,7 +202,7 @@ object DashMedia {
     @Synchronized
     fun json(forceArt: Boolean): JSONObject? {
         val ctx = appContext ?: return null
-        val c = controller ?: return null
+        val c = controller ?: return genericJson(ctx)
         val md = c.metadata
         val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: ""
         val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""

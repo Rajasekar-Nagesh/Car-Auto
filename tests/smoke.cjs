@@ -450,6 +450,7 @@ async function mockNetwork(context) {
         allowBtInfo: () => window.__log.push('bt:info'),
         bluetoothAppName: () => 'BT Music',
         switchToBluetooth: () => { window.__log.push('bt:switch'); return true; },
+        isDefaultHome: () => true,
         hotspotInfo: () => JSON.stringify({ ssid: 'CarStereo', pass: 'secret123', on: true }),
       };
     }, `data:image/png;base64,${PNG.toString('base64')}`);
@@ -469,6 +470,13 @@ async function mockNetwork(context) {
     check(true, 'phone music shows on the dashboard automatically');
     await dash.evaluate(() => window.carautoNative.onEvent({ type: 'btmedia', media: null }));
 
+    // Stereo Bluetooth app shares no song info, but sound is playing: still shows
+    await dash.evaluate(() => window.carautoNative.onEvent({ type: 'btmedia', media: { title: '', artist: '', app: 'BT Music', pkg: 'com.vendor.bt', bluetooth: true, generic: true, playing: true, duration: 0, artKey: '||generic', art: null } }));
+    await dash.waitForFunction(() => document.querySelector('#media-card [data-np=title]').textContent === 'Bluetooth audio');
+    check((await dash.textContent('#media-card [data-np=sub]')).includes('Playing from your phone')
+      && await dash.getAttribute('#media-card [data-media=toggle]', 'aria-label') === 'Pause', 'Bluetooth sound without song info shows as "Bluetooth audio" with Pause');
+    await dash.evaluate(() => window.carautoNative.onEvent({ type: 'btmedia', media: null }));
+
     // Android Auto layout: media card on the left, map in the middle, rail on the right
     const lay = await dash.evaluate(() => ({
       media: document.querySelector('#media-card').getBoundingClientRect().left,
@@ -476,6 +484,16 @@ async function mockNetwork(context) {
       rail: document.querySelector('.taskbar').getBoundingClientRect().left,
     }));
     check(lay.media < lay.map && lay.map < lay.rail, 'Android Auto layout: media | map | app rail');
+
+    // Phone battery and signal on the rail (from the Bluetooth phone connection)
+    await dash.evaluate(() => window.carautoNative.onEvent({ type: 'phoneStatus', from: 'bluetooth', signal: 3, battery: 80 }));
+    check((await dash.textContent('#rail-status')).includes('80%') && await dash.isVisible('#rail-status .sig'), 'phone signal and battery shown on the rail');
+    await dash.screenshot({ path: `${SHOTS}/dash-aa-layout.png` });
+
+    // Stereo Home button returns to the dashboard
+    await dash.click('.taskbar [data-view=apps]');
+    await dash.evaluate(() => window.carautoNative.onEvent({ type: 'home' }));
+    check(await dash.isHidden('#view-apps'), 'stereo Home button goes back to the dashboard');
 
     // Phone connects over Bluetooth: the stereo switches to Bluetooth audio by itself
     const btBefore = await dash.evaluate(() => window.__log.length);
