@@ -331,6 +331,16 @@
           <p class="muted small break" id="pair-url"></p>
         </div>
 
+        <div class="card" id="car-wifi-card">
+          <h3>Wireless connection</h3>
+          <p class="muted small">Like wireless Android Auto: your phone connects over Bluetooth, gets this stereo's Wi-Fi hotspot from it and joins it by itself (Car-Auto Link, Android 10+). Your phone keeps mobile data for its internet. Android asks once to allow it.</p>
+          <label class="switch"><input type="checkbox" id="set-car-wifi"> Move phones from Bluetooth to the stereo's Wi-Fi</label>
+          <p id="car-wifi-status" class="small muted"></p>
+          <label class="field">Stereo hotspot name<input id="set-hotspot-ssid" maxlength="32" autocomplete="off" placeholder="Read from the stereo"></label>
+          <label class="field">Hotspot password<input id="set-hotspot-pass" type="password" maxlength="63" autocomplete="off"></label>
+          <div class="row"><button class="btn" id="btn-hotspot-settings">Open hotspot settings</button></div>
+        </div>
+
         <div class="card">
           <h3>General</h3>
           <label class="field">Car name<input id="set-carname" maxlength="30"></label>

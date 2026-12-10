@@ -28,6 +28,7 @@ window.carautoNative = {
     else if (ev.type === 'message') client.send({ t: 'phoneMsg', msg: ev });
     else if (ev.type === 'lanFound') client.lanFound(ev.addr);
     else if (ev.type === 'btLink') client.btEvent(ev);
+    else if (ev.type === 'carWifi') client.carWifiEvent(ev);
   },
 };
 
@@ -90,7 +91,7 @@ function connect() {
     transport: transportFromUrl(),
     server: pairing.server,
     name,
-    caps: native ? { native: true, media: true, calls: true, contacts: true } : null,
+    caps: native ? { native: true, media: true, calls: true, contacts: true, wifiJoin: !!native.joinCarWifi } : null,
     lan: native,
   });
   client.on('status', ({ state, message }) => {
@@ -99,6 +100,10 @@ function connect() {
     if (state === 'connected') setStatus(`Connected to ${carInfo.carName}`, 'good');
     else if (state === 'connecting') setStatus('Connecting to car…', 'warn');
     else setStatus(message || 'Disconnected', state === 'error' ? 'bad' : 'warn');
+  });
+  client.on('wifi', ({ state, ssid }) => {
+    if (state === 'joining') setStatus(`Joining the car's Wi-Fi (${ssid})…`, 'warn');
+    else if (state === 'failed') setStatus(`Connected over Bluetooth (couldn't join the car's Wi-Fi)`, 'good');
   });
   client.on('message', onMessage);
   client.start();

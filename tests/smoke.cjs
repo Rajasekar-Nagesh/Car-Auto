@@ -450,6 +450,7 @@ async function mockNetwork(context) {
         allowBtInfo: () => window.__log.push('bt:info'),
         bluetoothAppName: () => 'BT Music',
         switchToBluetooth: () => { window.__log.push('bt:switch'); return true; },
+        hotspotInfo: () => JSON.stringify({ ssid: 'CarStereo', pass: 'secret123', on: true }),
       };
     }, `data:image/png;base64,${PNG.toString('base64')}`);
     await dash.addInitScript(() => {
@@ -481,6 +482,19 @@ async function mockNetwork(context) {
     await dash.evaluate(() => window.carautoNative.onEvent({ type: 'btConnected', name: 'Phone' }));
     await dash.waitForTimeout(3000);
     check((await dash.evaluate((n) => window.__log.slice(n), btBefore)).includes('bt:switch'), 'phone connecting over Bluetooth switches the stereo to Bluetooth audio');
+
+    // A phone on the Bluetooth link gets the stereo's Wi-Fi; one already on Wi-Fi doesn't
+    const wBefore = await dash.evaluate(() => window.__log.length);
+    await dash.evaluate(() => {
+      const hello = JSON.stringify({ t: 'hello', name: 'Phone', caps: { native: true, wifiJoin: true } });
+      window.carautoNative.onEvent({ type: 'lan', ev: 'open', id: 100001 });
+      window.carautoNative.onEvent({ type: 'lan', ev: 'msg', id: 100001, data: hello });
+      window.carautoNative.onEvent({ type: 'lan', ev: 'open', id: 7 });
+      window.carautoNative.onEvent({ type: 'lan', ev: 'msg', id: 7, data: hello });
+    });
+    const wlog = await dash.evaluate((n) => window.__log.slice(n), wBefore);
+    check(wlog.includes('lan:send:100001:carWifi') && !wlog.includes('lan:send:7:carWifi'), "Bluetooth phone is sent the stereo's Wi-Fi hotspot (Wi-Fi phone isn't)");
+    await dash.evaluate(() => { window.carautoNative.onEvent({ type: 'lan', ev: 'close', id: 100001 }); window.carautoNative.onEvent({ type: 'lan', ev: 'close', id: 7 }); });
 
     // Map settings from the map
     await dash.click('#btn-map-settings');
@@ -687,6 +701,38 @@ async function mockNetwork(context) {
     });
     check(btRun.via === 'bluetooth' && btRun.sent.includes('hello') && btRun.seen.some((m) => /bluetooth/i.test(m)),
       `falls back to Bluetooth when the hotspot isn't found (${btRun.seen.join(' → ')})`);
+
+    // Like wireless Android Auto: over Bluetooth the car sends its Wi-Fi, the
+    // phone joins it and moves the link to Wi-Fi without dropping.
+    const wifiRun = await lanPage.evaluate(async () => {
+      const { PhoneClient } = await import('./js/link.js');
+      const log = [];
+      let lanReady = false;
+      class FakeWs {
+        constructor(url) { log.push(`ws:${url}`); this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 30); }
+        send(t) { log.push(`ws:send:${JSON.parse(t).t}`); }
+        close() { log.push('ws:close'); }
+      }
+      window.WebSocket = FakeWs;
+      const fake = {
+        discoverCar: () => setTimeout(() => client.lanFound(lanReady ? '192.168.43.1:47800' : ''), 30),
+        btConnect: () => setTimeout(() => client.btEvent({ ev: 'open' }), 30),
+        btSend: (t) => log.push(`bt:send:${JSON.parse(t).t}`),
+        btClose: () => log.push('bt:close'),
+        joinCarWifi: (ssid, pass) => { log.push(`join:${ssid}:${pass}`); lanReady = true; setTimeout(() => client.carWifiEvent({ type: 'carWifi', state: 'connected', ssid }), 30); },
+      };
+      const client = new PhoneClient('WAXR-QZDF', { transport: 'peer', lan: fake, name: 'Phone', caps: { native: true, wifiJoin: true } });
+      client.start();
+      await new Promise((r) => setTimeout(r, 300));
+      client.btEvent({ ev: 'msg', data: JSON.stringify({ t: 'carWifi', ssid: 'CarStereo', pass: 'secret123' }) });
+      await new Promise((r) => setTimeout(r, 400));
+      const via = client.via;
+      client.stop();
+      return { log, via };
+    });
+    check(wifiRun.via === 'lan' && wifiRun.log.includes('join:CarStereo:secret123') && wifiRun.log.includes('ws:send:hello') && wifiRun.log.includes('bt:close')
+      && wifiRun.log.indexOf('ws:send:hello') < wifiRun.log.indexOf('bt:close'),
+      `phone joins the car's Wi-Fi from Bluetooth and moves the link onto it (${wifiRun.log.join(', ')})`);
     await lanPage.close();
 
     // Fallback map for stereos without WebGL

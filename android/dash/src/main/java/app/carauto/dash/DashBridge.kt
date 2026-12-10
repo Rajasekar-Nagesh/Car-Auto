@@ -390,6 +390,8 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
             val intent = when (which) {
                 "overlay" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}"))
                 "home" -> Intent(Settings.ACTION_HOME_SETTINGS)
+                "hotspot" -> Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings")
+                "wifi" -> Intent(Settings.ACTION_WIFI_SETTINGS)
                 else -> Intent(Settings.ACTION_SETTINGS)
             }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
@@ -398,6 +400,34 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
                 runCatching { activity.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
         }
+    }
+
+    /**
+     * The stereo's own Wi-Fi hotspot (name, password, on/off), so a phone that
+     * connects over Bluetooth can join it automatically, like wireless Android
+     * Auto. Reading it is a system-only API on most Android versions; many head
+     * units allow it anyway. Empty name = unknown (type it in Settings instead).
+     */
+    @JavascriptInterface
+    fun hotspotInfo(): String {
+        val wm = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+        val on = runCatching { wm.javaClass.getMethod("isWifiApEnabled").invoke(wm) as Boolean }.getOrNull()
+        var ssid = ""
+        var pass = ""
+        if (Build.VERSION.SDK_INT >= 30) runCatching {
+            val c = wm.javaClass.getMethod("getSoftApConfiguration").invoke(wm)!!
+            ssid = (c.javaClass.getMethod("getSsid").invoke(c) as? String).orEmpty()
+            pass = (c.javaClass.getMethod("getPassphrase").invoke(c) as? String).orEmpty()
+        }
+        if (ssid.isEmpty()) runCatching {
+            @Suppress("DEPRECATION")
+            val c = wm.javaClass.getMethod("getWifiApConfiguration").invoke(wm) as? android.net.wifi.WifiConfiguration
+            @Suppress("DEPRECATION")
+            ssid = c?.SSID.orEmpty().trim('"')
+            @Suppress("DEPRECATION")
+            pass = c?.preSharedKey.orEmpty().trim('"')
+        }
+        return JSONObject().put("ssid", ssid).put("pass", pass).put("on", on ?: JSONObject.NULL).toString()
     }
 
     fun release() {

@@ -69,6 +69,7 @@ class LinkService : Service() {
         PhoneHub.stopCalls(this)
         PhonePlayer.stop()
         BtLink.close()
+        CarWifi.leave(this)
         web?.destroy()
         web = null
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -200,6 +201,17 @@ class LinkService : Service() {
             }.start()
         }
 
+        /** Join the car stereo's Wi-Fi hotspot (details came over Bluetooth); answers with "carWifi" events. */
+        @JavascriptInterface
+        fun joinCarWifi(ssid: String, pass: String) {
+            main.post { CarWifi.join(ctx, ssid, pass) { event -> sendToPage(event) } }
+        }
+
+        @JavascriptInterface
+        fun leaveCarWifi() {
+            main.post { CarWifi.leave(ctx) }
+        }
+
         @JavascriptInterface
         fun replyMessage(id: String, text: String): Boolean = Messages.reply(ctx, id, text)
 
@@ -222,7 +234,7 @@ class LinkService : Service() {
             updateStatus(
                 when (state) {
                     "connected" -> when (message) {
-                        "direct" -> "Connected to your car (direct over hotspot)"
+                        "direct" -> if (CarWifi.network != null) "Connected to your car (over the car's Wi-Fi)" else "Connected to your car (direct over hotspot)"
                         "bluetooth" -> "Connected to your car (over Bluetooth)"
                         else -> "Connected to your car (over the internet)"
                     }

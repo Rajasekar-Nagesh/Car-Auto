@@ -330,6 +330,64 @@ export class PhoneClient extends Base {
     });
   }
 
+  // ---- Car Wi-Fi (like wireless Android Auto) ----
+  // Over Bluetooth the stereo sends its hotspot name/password; the phone app
+  // joins that Wi-Fi just for Car-Auto, then the link moves from Bluetooth to
+  // the faster Wi-Fi without dropping.
+  _joinCarWifi(msg) {
+    if (!this.lan?.joinCarWifi || this.via !== 'bluetooth' || !msg.ssid || this._wifiFailed === msg.ssid) return;
+    this.emit('wifi', { state: 'joining', ssid: msg.ssid });
+    try { this.lan.joinCarWifi(msg.ssid, msg.pass || ''); } catch { /* ignore */ }
+  }
+
+  // Events from the phone app: {state: 'joining'|'connected'|'failed'|'lost'|'unsupported', ssid}
+  carWifiEvent(ev) {
+    this.emit('wifi', ev);
+    if (ev.state === 'failed' || ev.state === 'unsupported') this._wifiFailed = ev.ssid || true;
+    if (ev.state === 'connected' && this.via === 'bluetooth') this._upgradeToLan(3);
+  }
+
+  async _upgradeToLan(tries) {
+    if (this._upgrading) return;
+    this._upgrading = true;
+    const addr = await this._findLan();
+    this._upgrading = false;
+    if (this._stopped || this.via !== 'bluetooth') return;
+    if (!addr) {
+      if (tries > 1) setTimeout(() => this._upgradeToLan(tries - 1), 2000);
+      return;
+    }
+    let ws;
+    try { ws = new WebSocket(`ws://${addr}/${encodeURIComponent(this.code)}`); } catch { return; }
+    const giveUp = setTimeout(() => { if (this.ws !== ws) ws.close(); }, 6000);
+    ws.onopen = () => {
+      clearTimeout(giveUp);
+      if (this._stopped || this.via !== 'bluetooth') { ws.close(); return; }
+      // Introduce ourselves on Wi-Fi first, then let go of Bluetooth.
+      ws.send(JSON.stringify({ t: 'hello', name: this.name, caps: this.caps }));
+      this.ws = ws;
+      this.via = 'lan';
+      this._wireWs(ws);
+      this.lan.btClose?.();
+      this.lastRx = Date.now();
+      this._status('connected');
+    };
+  }
+
+  _wireWs(ws) {
+    ws.onmessage = (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      this._receive(m);
+    };
+    ws.onclose = () => {
+      if (this.ws === ws) {
+        this.ws = null;
+        this._dropped('Disconnected from car');
+      }
+    };
+  }
+
   _connectWs(addr) {
     let opened = false;
     let ws;
@@ -399,6 +457,7 @@ export class PhoneClient extends Base {
   _receive(msg) {
     this.lastRx = Date.now();
     if (!msg || msg.t === 'ping') return;
+    if (msg.t === 'carWifi') { this._joinCarWifi(msg); return; }
     this.emit('message', msg);
   }
 
