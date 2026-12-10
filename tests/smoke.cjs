@@ -450,6 +450,7 @@ async function mockNetwork(context) {
         allowBtInfo: () => window.__log.push('bt:info'),
         bluetoothAppName: () => 'BT Music',
         switchToBluetooth: () => { window.__log.push('bt:switch'); return true; },
+        isDefaultHome: () => true,
         hotspotInfo: () => JSON.stringify({ ssid: 'CarStereo', pass: 'secret123', on: true }),
       };
     }, `data:image/png;base64,${PNG.toString('base64')}`);
@@ -483,6 +484,16 @@ async function mockNetwork(context) {
       rail: document.querySelector('.taskbar').getBoundingClientRect().left,
     }));
     check(lay.media < lay.map && lay.map < lay.rail, 'Android Auto layout: media | map | app rail');
+
+    // Phone battery and signal on the rail (from the Bluetooth phone connection)
+    await dash.evaluate(() => window.carautoNative.onEvent({ type: 'phoneStatus', from: 'bluetooth', signal: 3, battery: 80 }));
+    check((await dash.textContent('#rail-status')).includes('80%') && await dash.isVisible('#rail-status .sig'), 'phone signal and battery shown on the rail');
+    await dash.screenshot({ path: `${SHOTS}/dash-aa-layout.png` });
+
+    // Stereo Home button returns to the dashboard
+    await dash.click('.taskbar [data-view=apps]');
+    await dash.evaluate(() => window.carautoNative.onEvent({ type: 'home' }));
+    check(await dash.isHidden('#view-apps'), 'stereo Home button goes back to the dashboard');
 
     // Phone connects over Bluetooth: the stereo switches to Bluetooth audio by itself
     const btBefore = await dash.evaluate(() => window.__log.length);

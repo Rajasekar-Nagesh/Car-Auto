@@ -480,6 +480,12 @@ function handlePhoneMessage(msg, reply, id) {
         toast(`${msg.name || 'Phone'} connected`);
       }
       break;
+    case 'phoneStatus':
+      if (id === nativeLinkId && msg.status) {
+        linkStatusAt = Date.now();
+        bus.emit('phone:status', { ...msg.status, from: 'link' });
+      }
+      break;
     case 'phoneMedia':
       if (id === nativeLinkId) music.setPhoneMedia(msg.media);
       break;
@@ -639,6 +645,27 @@ if (native?.btInfoAllowed && !native.btInfoAllowed() && !store.get('askedNowPlay
     if (confirm('Show what plays on your phone (YouTube, Spotify…) on the dashboard automatically?\n\nNext screen: turn on notification access for Car-Auto Dash.')) native.allowBtInfo();
   }, 4000);
 }
+
+// Stereo Home button: Car-Auto must be the home screen for Android to send it here.
+bus.on('native:home', () => {
+  if (currentView !== 'home') showView('home');
+  $('#reply-sheet').hidden = true;
+});
+if (native?.isDefaultHome && !native.isDefaultHome() && !store.get('askedHome', false)) {
+  setTimeout(() => {
+    store.set('askedHome', true);
+    if (confirm('Open Car-Auto when you press the stereo\'s Home button?\n\nNext screen: choose Car-Auto Dash as the home app.')) native.openSettings('home');
+  }, store.get('askedNowPlaying', false) ? 4000 : 9000);
+}
+
+// Phone battery & signal: from Car-Auto Link, else from the Bluetooth phone connection.
+let linkStatusAt = 0;
+bus.on('native:phoneStatus', (s) => {
+  const fresh = Date.now() - linkStatusAt < 90000;
+  if (fresh) return; // Car-Auto Link's numbers are more precise
+  bus.emit('phone:status', { ...ctx.phoneStatus, ...s });
+});
+bus.on('phone:status', (s) => { ctx.phoneStatus = s; });
 
 bindSetting('#set-demo', 'demo', { after: (v) => { nav.setDemo(v); toast(v ? 'Demo drive on: routes will be driven automatically' : 'Demo drive off'); } });
 

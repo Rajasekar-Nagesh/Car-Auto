@@ -175,6 +175,9 @@ class LinkService : Service() {
         }
 
         @JavascriptInterface
+        fun getPhoneStatus(): String = PhoneStatus.json(ctx).toString()
+
+        @JavascriptInterface
         fun getContacts(): String = PhoneHub.contacts(ctx).toString()
 
         @JavascriptInterface

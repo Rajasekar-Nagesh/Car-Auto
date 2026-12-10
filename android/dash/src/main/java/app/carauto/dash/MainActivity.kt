@@ -237,6 +237,16 @@ class MainActivity : Activity() {
         if (bridge.pendingBtSwitch) bridge.switchToBluetooth()
     }
 
+    // Home button while Car-Auto is the home screen: back to the dashboard
+    // (closes the open app, full-screen map, voice panel).
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            bridge.emit(JSONObject().put("type", "home"))
+        }
+    }
+
     override fun onPause() {
         foreground = false
         super.onPause()
