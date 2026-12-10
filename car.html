@@ -316,19 +316,23 @@
         </div>
 
         <div class="card pair-card">
-          <h3>Pair your phone</h3>
+          <h3>Connect your phone</h3>
+          <p><b>Android:</b> pair your phone with this stereo over Bluetooth (as for calls), install <b>Car-Auto Link</b> and open it — it connects by itself. No code needed.</p>
+          <p id="pair-status" class="muted">Starting…</p>
+          <details class="pair-other">
+          <summary class="muted">Other ways: QR code / code (iPhone, or if Bluetooth doesn't work)</summary>
           <div class="pair">
             <div id="pair-qr" class="qr"></div>
             <div>
               <p id="pair-help">Scan with your phone camera (Android or iPhone) to open the Car-Auto remote.</p>
               <p class="muted">Or enter this code in the remote:</p>
               <div class="pair-code" id="pair-code">----</div>
-              <p id="pair-status" class="muted">Starting…</p>
               <button class="btn" id="btn-new-code">New code</button>
             </div>
           </div>
-          <p class="muted small" id="link-ways"></p>
           <p class="muted small break" id="pair-url"></p>
+          </details>
+          <p class="muted small" id="link-ways"></p>
         </div>
 
         <div class="card" id="car-wifi-card">

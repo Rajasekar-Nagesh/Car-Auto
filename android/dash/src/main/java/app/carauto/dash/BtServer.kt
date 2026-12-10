@@ -3,6 +3,7 @@ package app.carauto.dash
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.Context
@@ -22,7 +23,9 @@ import kotlin.concurrent.thread
  * Many Android stereos run Bluetooth on a separate chip that apps can't use;
  * there [available] is false and this link is simply not offered.
  *
- * Protocol: the phone first sends "CARAUTO <code>\n", then newline-separated
+ * Protocol: the phone first sends "CARAUTO <code>\n" (or "CARAUTO ?" when it has
+ * no code: allowed for phones paired with the stereo), the stereo answers
+ * "CARAUTO-CODE <code>\n", then newline-separated
  * JSON messages both ways (the same messages the other links carry).
  */
 class BtServer(private val context: Context, private val onEvent: (JSONObject) -> Unit) {
@@ -97,11 +100,25 @@ class BtServer(private val context: Context, private val onEvent: (JSONObject) -
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun handle(s: BluetoothSocket) {
         val reader = s.inputStream.bufferedReader(Charsets.UTF_8)
         val hello = runCatching { reader.readLine() }.getOrNull()
-        if (hello == null || !hello.startsWith("CARAUTO ") || normalize(hello.substring(8)) != code || code.isEmpty()) {
+        // No code needed: a phone already paired with this stereo over Bluetooth
+        // is trusted (that pairing is the user's approval). Others need the code.
+        val bonded = runCatching { s.remoteDevice.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
+        val codeOk = hello != null && hello.startsWith("CARAUTO ") && code.isNotEmpty() && normalize(hello.substring(8)) == code
+        if (hello == null || !hello.startsWith("CARAUTO") || code.isEmpty() || !(codeOk || bonded)) {
             runCatching { s.close() }
+            return
+        }
+        // Tell the phone the current code, so it can also use Wi-Fi / internet links.
+        runCatching {
+            s.outputStream.write("CARAUTO-CODE ${code.take(4)}-${code.drop(4)}\n".toByteArray(Charsets.UTF_8))
+            s.outputStream.flush()
+        }
+        if (hello.trim() == "CARAUTO ?") { // phone only asked for the code
+            runCatching { Thread.sleep(300); s.close() }
             return
         }
         val id = ids.incrementAndGet()

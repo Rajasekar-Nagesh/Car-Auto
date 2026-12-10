@@ -116,7 +116,7 @@ export function createHome(ctx) {
   function renderLink({ count, state }) {
     el.linkTile.innerHTML = count
       ? `<span class="link-ok">● ${count} phone${count > 1 ? 's' : ''} connected</span>`
-      : `<span>${state === 'online' ? 'Phone remote ready' : 'Phone remote offline'}</span><button class="btn small" data-pair>Pair phone</button>`;
+      : `<span>Open Car-Auto Link on your phone to connect</span><button class="btn small" data-pair>How</button>`;
   }
   el.linkTile.addEventListener('click', (e) => { if (e.target.closest('[data-pair]')) ctx.showView('settings'); });
 
