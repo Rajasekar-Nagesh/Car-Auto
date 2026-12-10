@@ -630,3 +630,5 @@ body.night-map.map-vector .maplibregl-canvas { filter: invert(1) hue-rotate(180d
 .tb-status span { display: inline-flex; align-items: center; gap: 1px; }
 .tb-status small { font-size: 0.72rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .tb-status .sig, .tb-status .bat { width: 20px; height: 20px; fill: currentColor; }
+.pair-other { margin-top: 8px; }
+.pair-other summary { cursor: pointer; padding: 10px 0; font-size: 0.9rem; }

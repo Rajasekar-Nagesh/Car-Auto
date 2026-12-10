@@ -41,14 +41,17 @@ class LinkService : Service() {
         createChannel()
         startInForeground("Connecting to car…")
         running = true
-        if (Prefs.code(this) == null) {
-            stopSelf()
-            return
-        }
         wakeLock = getSystemService(PowerManager::class.java)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CarAuto:link")
             ?.apply { acquire(12 * 60 * 60 * 1000L) }
-        startWebView()
+        // The stereo sends its code over Bluetooth; if it changed, follow it.
+        BtLink.onCarCode = { code ->
+            if (code != Prefs.code(this)) {
+                Prefs.setCode(this, code)
+                main.post { if (running) { web?.destroy(); web = null; startWebView() } }
+            }
+        }
+        if (Prefs.code(this) == null) findCarOverBluetooth() else startWebView()
         PhoneHub.listener = { event -> sendToPage(event) }
         PhoneHub.startMedia(this)
         PhoneHub.startCalls(this)
@@ -68,6 +71,7 @@ class LinkService : Service() {
         PhoneHub.stopMedia()
         PhoneHub.stopCalls(this)
         PhonePlayer.stop()
+        BtLink.onCarCode = null
         BtLink.close()
         CarWifi.leave(this)
         web?.destroy()
@@ -75,6 +79,25 @@ class LinkService : Service() {
         wakeLock?.let { if (it.isHeld) it.release() }
         updateStatus("Stopped", notify = false)
         super.onDestroy()
+    }
+
+    /** No QR code or code typed: find the car stereo this phone is paired with over Bluetooth. */
+    private fun findCarOverBluetooth() {
+        updateStatus("Looking for your car over Bluetooth…")
+        Thread {
+            var tries = 0
+            while (running && Prefs.code(this) == null) {
+                val code = BtLink.findCar(this)
+                if (code != null) {
+                    Prefs.setCode(this, code)
+                    main.post { if (running && web == null) startWebView() }
+                    return@Thread
+                }
+                tries++
+                if (tries == 2) updateStatus("Car not found. Pair this phone with the stereo over Bluetooth and open Car-Auto on it.")
+                Thread.sleep(15000)
+            }
+        }.start()
     }
 
     @SuppressLint("SetJavaScriptEnabled")

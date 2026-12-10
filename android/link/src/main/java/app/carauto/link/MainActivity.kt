@@ -59,6 +59,9 @@ class MainActivity : Activity() {
     private lateinit var btHint: TextView
     private var btAddresses: List<String?> = emptyList()
 
+    private var userDisconnected = false
+    private fun hasBluetoothPermission() = Build.VERSION.SDK_INT < 31 || has(Manifest.permission.BLUETOOTH_CONNECT)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
@@ -80,6 +83,8 @@ class MainActivity : Activity() {
         super.onResume()
         LinkService.statusListener = { text -> runOnUiThread { showStatus(text) } }
         showStatus(if (LinkService.running) LinkService.status else "Not connected")
+        // Just open the app: it connects to the car over Bluetooth by itself.
+        if (!LinkService.running && !userDisconnected && hasBluetoothPermission()) runCatching { LinkService.start(this) }
         refreshAccess()
         loadBluetoothDevices()
     }
@@ -173,9 +178,30 @@ class MainActivity : Activity() {
         status = text("Not connected", 16f, true, Color.rgb(0x6d, 0xd5, 0x8c))
         root.addView(status)
 
-        section("1. Pair with your car", root)
-        root.addView(text("On the car screen open Settings → Pair your phone, then scan the QR code or type the code shown there.", 14f, color = muted))
-        root.addView(button("📷  Scan QR code") { scanQr() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        section("1. Connect to your car", root)
+        root.addView(text("Uses the Bluetooth pairing your phone already has with the stereo (the one you use for calls). Open Car-Auto on the stereo, then tap Connect. No code needed.", 14f, color = muted))
+        val mainRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        mainRow.addView(button("🔗  Connect") {
+            userDisconnected = false
+            LinkService.restart(this)
+            Toast.makeText(this, "Connecting to your car over Bluetooth…", Toast.LENGTH_SHORT).show()
+            if (!hasAllPhonePermissions()) requestPhonePermissions()
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        mainRow.addView(button("Disconnect") {
+            userDisconnected = true
+            LinkService.stop(this)
+            status.text = "Not connected"
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        root.addView(mainRow)
+
+        // QR code / typed code: only needed when Bluetooth can't be used.
+        val other = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        root.addView(text("Other ways to connect (QR code / code) ▾", 14f, color = Color.rgb(0x8a, 0xb4, 0xf8)).apply {
+            setOnClickListener { other.visibility = if (other.visibility == View.GONE) View.VISIBLE else View.GONE }
+        })
+        root.addView(other, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        other.addView(text("Only if Bluetooth doesn't work: on the car screen open Settings → Pair your phone, then scan the QR code or type the code.", 13f, color = muted))
+        other.addView(button("📷  Scan QR code") { scanQr() }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         codeInput = EditText(this).apply {
             hint = "ABCD-1234"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
@@ -183,21 +209,15 @@ class MainActivity : Activity() {
             textSize = 22f
             gravity = Gravity.CENTER
         }
-        root.addView(codeInput, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(button("Connect") {
+        other.addView(codeInput, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        other.addView(button("Connect with code") {
             val code = Prefs.normalizeCode(codeInput.text.toString())
             if (code == null) {
                 Toast.makeText(this, "Codes have 8 letters/numbers, like ABCD-1234", Toast.LENGTH_LONG).show()
             } else {
                 connect(code)
             }
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        row.addView(button("Disconnect") {
-            LinkService.stop(this)
-            status.text = "Not connected"
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        root.addView(row)
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         section("2. Allow access", root)
         // Collapsed to one line once everything is allowed.

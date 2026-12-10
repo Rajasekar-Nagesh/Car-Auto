@@ -118,7 +118,7 @@ async function mockNetwork(context) {
     await car.waitForTimeout(250);
     await car.screenshot({ path: `${SHOTS}/car-apps.png` });
     await car.click('[data-open=settings]');
-    await car.waitForSelector('#pair-qr svg');
+    await car.waitForSelector('#pair-qr svg', { state: 'attached' });
     const code = (await car.textContent('#pair-code')).trim();
     check(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code), `pairing code shown (${code})`);
     check(await car.locator('#pair-qr svg').count() === 1, 'QR code rendered (lazy-loaded)');
@@ -545,7 +545,7 @@ async function mockNetwork(context) {
     await dash.click('.taskbar [data-view=apps]');
     await dash.click('[data-open=settings]');
     check(await dash.isVisible('#native-card') && await dash.isVisible('#btn-overlay') && !(await dash.isVisible('#get-app-card')), 'native settings (auto-start, home screen) shown in the app');
-    await dash.waitForSelector('#pair-qr svg');
+    await dash.waitForSelector('#pair-qr svg', { state: 'attached' });
     check((await dash.textContent('#pair-url')).startsWith('carauto://pair?code='), 'stereo app QR opens Car-Auto Link (carauto:// link)');
     check((await dash.textContent('#pair-help')).includes('Scan QR code'), 'pairing help tells you to scan in Car-Auto Link');
     await dash.fill('#set-webaddress', 'https://my-car.netlify.app');
