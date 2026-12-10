@@ -74,6 +74,8 @@ export function createMusic(ctx) {
     sub: $$('[data-np="sub"]'),
     art: $$('[data-np="art"]'),
     bg: $$('[data-np="bg"]'),
+    src: $$('[data-np="src"]'),
+    card: document.getElementById('media-card'),
     toggle: $$('[data-media="toggle"]'),
     volume: $('#volume'),
     progress: $$('[data-np="progress"]'),
@@ -125,12 +127,19 @@ export function createMusic(ctx) {
 
   // Phone started playing: make sure the stereo is on its Bluetooth audio
   // (many stereos only play it after their Bluetooth music app was opened).
+  // Runs when the phone connects over Bluetooth, starts playing, or you press play
+  // on phone music here. Skipped when the stereo's Bluetooth app is already
+  // reporting playback (the sound is already on) or Car-Auto's own radio plays.
   let lastBtSwitch = 0;
-  function ensureBluetoothAudio() {
-    if (!nativeApp?.switchToBluetooth || btMedia?.playing) return;
-    if (Date.now() - lastBtSwitch < 10 * 60 * 1000) return;
+  function ensureBluetoothAudio({ reason = 'play' } = {}) {
+    if (!nativeApp?.switchToBluetooth || ctx.settings.autoBtAudio === false) return false;
+    if (btMedia?.playing && Date.now() - (btMedia.receivedAt || 0) < 20000) return false;
+    if (source === 'local' && !audio.paused) return false;
+    if (Date.now() - lastBtSwitch < 45000) return false;
     lastBtSwitch = Date.now();
-    if (nativeApp.switchToBluetooth()) toast('Switching the stereo to Bluetooth audio…');
+    if (!nativeApp.switchToBluetooth()) return false;
+    toast(reason === 'connected' ? 'Phone connected: switching the stereo to Bluetooth audio…' : 'Switching the stereo to Bluetooth audio…');
+    return true;
   }
 
   function setBtMedia(m) {
@@ -170,6 +179,7 @@ export function createMusic(ctx) {
         render();
         return;
       }
+      if (!phoneMedia.playing) ensureBluetoothAudio();
       return phoneCmd(phoneMedia.playing ? 'pause' : 'play');
     }
     localToggle();
@@ -439,6 +449,7 @@ export function createMusic(ctx) {
       (tab === 'files' ? '<div class="pad"><label class="btn" for="file-input">Choose different files</label></div>' : '');
   }
 
+  let lastSrc = '';
   function render() {
     const d = display();
     const name = d?.name || 'Nothing playing';
@@ -455,7 +466,11 @@ export function createMusic(ctx) {
         n.style.backgroundImage = d?.art ? `url("${d.art.replace(/"/g, '%22')}")` : '';
         n.classList.toggle('on', !!d?.art);
       });
+      el.card?.classList.toggle('has-art', !!d?.art);
     }
+    const src = !d ? 'Music' : d.kind === 'bt' ? `Bluetooth${btMedia?.appName ? ` · ${btMedia.appName}` : ''}`
+      : d.kind === 'phone' ? (phoneMedia?.app || 'Phone') : d.kind === 'radio' ? 'Radio' : d.kind === 'phonelib' ? 'Phone music' : 'My music';
+    if (src !== lastSrc) { lastSrc = src; el.src.forEach((n) => { n.textContent = src; }); }
     const playing = !!d?.playing;
     clearInterval(progressTimer);
     updateProgress();
@@ -549,6 +564,7 @@ export function createMusic(ctx) {
     },
     openTab(name) { tab = name; renderTabs(); if (name === 'browse' && !browseRows.length) loadBrowse(); else renderList(); },
     setPhoneMedia,
+    ensureBluetoothAudio,
     setBtMedia,
     useBluetooth,
     getState: () => {

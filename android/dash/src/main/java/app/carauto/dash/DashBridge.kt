@@ -128,11 +128,17 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
      * Many stereos only route Bluetooth sound once their own Bluetooth music
      * app has been opened: open it, then come straight back to Car-Auto.
      */
+    @Volatile var pendingBtSwitch = false
+
     @JavascriptInterface
     fun switchToBluetooth(): Boolean {
         val app = DashMedia.findBluetoothApp(activity) ?: return false
         val launch = activity.packageManager.getLaunchIntentForPackage(app.first) ?: return false
         main.post {
+            // While another app is on screen, don't pull you out of it: switch
+            // the next time Car-Auto comes to the front.
+            if (!activity.foreground) { pendingBtSwitch = true; return@post }
+            pendingBtSwitch = false
             runCatching { activity.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             main.postDelayed({
                 runCatching {

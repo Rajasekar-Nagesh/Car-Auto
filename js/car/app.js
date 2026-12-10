@@ -24,6 +24,7 @@ const DEFAULTS = {
   carName: 'My Car',
   units: 'km',
   voiceGuidance: true,
+  autoBtAudio: true, // switch the stereo to Bluetooth audio when the phone connects / plays
   gpsSource: 'auto', // auto | device | phone
   theme: 'auto', // map colors: auto | day | night
   keepAwake: true,
@@ -153,6 +154,12 @@ bus.on('native:lan', (ev) => host?.lanEvent(ev));
 
 // Bluetooth audio info from the stereo's Bluetooth app (Car-Auto Dash).
 bus.on('native:btmedia', ({ media }) => music.setBtMedia(media));
+// Phone connected over Bluetooth: put the stereo on Bluetooth audio right away,
+// so music from any phone app plays without opening the Bluetooth music app.
+bus.on('native:btConnected', () => {
+  clearTimeout(ctx._btSwitch);
+  ctx._btSwitch = setTimeout(() => music.ensureBluetoothAudio({ reason: 'connected' }), 2500);
+});
 if (native?.getBtMedia) {
   try { music.setBtMedia(JSON.parse(native.getBtMedia())); } catch { /* none yet */ }
 }
@@ -547,6 +554,8 @@ function bindSetting(id, key, { parse = (v) => v, after } = {}) {
 bindSetting('#set-carname', 'carName');
 bindSetting('#set-units', 'units', { after: () => { home.refreshUnits(); vehicle.refreshUnits(); setSpeedUnit(); broadcastState(); } });
 bindSetting('#set-voice', 'voiceGuidance');
+bindSetting('#set-bt-audio', 'autoBtAudio');
+if (!native?.switchToBluetooth) $('#bt-audio-row').hidden = true;
 bindSetting('#set-gps', 'gpsSource', { after: broadcastState });
 bindSetting('#set-theme', 'theme', { after: applyTheme });
 bindSetting('#set-awake', 'keepAwake', { after: (v) => v && keepAwake(true) });

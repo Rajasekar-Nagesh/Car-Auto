@@ -468,6 +468,20 @@ async function mockNetwork(context) {
     check(true, 'phone music shows on the dashboard automatically');
     await dash.evaluate(() => window.carautoNative.onEvent({ type: 'btmedia', media: null }));
 
+    // Android Auto layout: media card on the left, map in the middle, rail on the right
+    const lay = await dash.evaluate(() => ({
+      media: document.querySelector('#media-card').getBoundingClientRect().left,
+      map: document.querySelector('#view-map').getBoundingClientRect().left,
+      rail: document.querySelector('.taskbar').getBoundingClientRect().left,
+    }));
+    check(lay.media < lay.map && lay.map < lay.rail, 'Android Auto layout: media | map | app rail');
+
+    // Phone connects over Bluetooth: the stereo switches to Bluetooth audio by itself
+    const btBefore = await dash.evaluate(() => window.__log.length);
+    await dash.evaluate(() => window.carautoNative.onEvent({ type: 'btConnected', name: 'Phone' }));
+    await dash.waitForTimeout(3000);
+    check((await dash.evaluate((n) => window.__log.slice(n), btBefore)).includes('bt:switch'), 'phone connecting over Bluetooth switches the stereo to Bluetooth audio');
+
     // Map settings from the map
     await dash.click('#btn-map-settings');
     await dash.waitForSelector('#view-settings:not([hidden])');

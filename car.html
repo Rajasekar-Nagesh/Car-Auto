@@ -31,6 +31,7 @@
   <!-- Taskbar -->
   <nav class="taskbar rail" aria-label="Taskbar">
     <div class="tb-clock" id="rail-clock">--:--</div>
+    <div class="tb-status" id="rail-status" title="Phone link"></div>
     <div class="tb-apps">
       <button data-view="home" class="tb-btn active" aria-label="Dashboard">
         <svg viewBox="0 0 24 24"><path d="M3 3h8v10H3zm10 0h8v6h-8zm0 8h8v10h-8zM3 15h8v6H3z"/></svg>
@@ -106,20 +107,26 @@
         </div>
       </section>
 
-      <aside class="side-cards">
+      <aside class="side-cards" id="side-cards">
+        <div class="side-pager" id="side-pager">
+        <div class="side-page">
         <div class="card media-card" id="media-card">
           <div class="media-bg" data-np="bg"></div>
+          <div class="media-shade"></div>
+          <div class="media-top"><span class="src-badge" id="media-src" data-np="src">🎵</span></div>
           <div class="media-head">
             <div class="art" data-np="art">📻</div>
             <div class="meta"><b data-np="title">Nothing playing</b><span data-np="sub">Tap to choose music</span></div>
           </div>
           <div class="np-progress" data-np="progress" hidden><i></i></div>
           <div class="controls">
-            <button class="ctl" data-media="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
             <button class="ctl main" data-media="toggle" aria-label="Play"></button>
+            <button class="ctl" data-media="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
             <button class="ctl" data-media="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6zM16 6v12h2V6z"/></svg></button>
           </div>
         </div>
+        </div>
+        <div class="side-page side-info">
         <div class="card trip-card" id="trip-card" role="button" tabindex="0" aria-label="Open trip details">
           <div class="trip-stat"><span>Started</span><b id="veh-start">--:--</b></div>
           <div class="trip-stat"><span>Running</span><b id="veh-running">0m</b></div>
@@ -135,6 +142,9 @@
           <div class="quick-row" id="quick-contacts"></div>
           <div id="tile-link" class="ctx-link"></div>
         </div>
+        </div>
+        </div>
+        <div class="pager-dots" id="pager-dots"><i class="on"></i><i></i></div>
       </aside>
     </div>
 
@@ -272,6 +282,7 @@
           </label>
           <label class="switch"><input type="checkbox" id="set-voice"> Voice guidance</label>
           <label class="switch"><input type="checkbox" id="set-headingup"> Turn the map with the car (heading up)</label>
+          <label class="switch" id="bt-audio-row"><input type="checkbox" id="set-bt-audio"> Play phone audio automatically (switch the stereo to Bluetooth)</label>
           <label class="field">GPS source
             <select id="set-gps">
               <option value="auto">Auto (phone GPS when shared, else stereo)</option>
