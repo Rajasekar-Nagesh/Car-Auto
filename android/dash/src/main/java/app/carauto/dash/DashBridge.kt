@@ -322,6 +322,7 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
      */
     @JavascriptInterface
     fun setMediaSource(local: Boolean) {
+        if (!local) DashMedia.localPlaying = false
         main.post { session.isActive = local }
     }
 
@@ -346,6 +347,7 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
 
     @JavascriptInterface
     fun setMediaState(title: String, artist: String, playing: Boolean) {
+        DashMedia.localPlaying = playing
         main.post {
             session.setMetadata(
                 MediaMetadata.Builder()
