@@ -480,6 +480,12 @@ function handlePhoneMessage(msg, reply, id) {
         toast(`${msg.name || 'Phone'} connected`);
       }
       break;
+    case 'phoneNav':
+      if (id === nativeLinkId) showPhoneNav(msg.nav);
+      break;
+    case 'navShare':
+      if (msg.text) navigateShared(msg.text);
+      break;
     case 'phoneStatus':
       if (id === nativeLinkId && msg.status) {
         linkStatusAt = Date.now();
@@ -657,6 +663,41 @@ if (native?.isDefaultHome && !native.isDefaultHome() && !store.get('askedHome', 
     if (confirm('Open Car-Auto when you press the stereo\'s Home button?\n\nNext screen: choose Car-Auto Dash as the home app.')) native.openSettings('home');
   }, store.get('askedNowPlaying', false) ? 4000 : 9000);
 }
+
+// ---- Google Maps on the phone → car ----
+// Turn-by-turn from Google Maps' navigation notification, shown on the car map
+// (only while Car-Auto itself isn't navigating).
+let phoneNav = null;
+function showPhoneNav(n) {
+  phoneNav = n && n.active ? n : null;
+  const box = $('#phone-nav');
+  const own = nav.getState()?.active;
+  box.hidden = !phoneNav || own;
+  if (!phoneNav) return;
+  box.querySelector('.pn-icon').innerHTML = phoneNav.icon ? `<img src="${escapeHtml(phoneNav.icon)}" alt="">` : '➜';
+  box.querySelector('.pn-title').textContent = phoneNav.title || '';
+  box.querySelector('.pn-text').textContent = phoneNav.text || '';
+  box.querySelector('.pn-sub').textContent = [phoneNav.sub, phoneNav.app ? `from ${phoneNav.app} on your phone` : ''].filter(Boolean).join(' · ');
+  if (!DASH_VIEWS.has(currentView) && currentView !== 'phone') showView('home');
+}
+bus.on('nav', (st) => { if (phoneNav) $('#phone-nav').hidden = !!st?.active; });
+bus.on('phone:linked', (on) => { if (!on) showPhoneNav(null); });
+
+// A place shared from Google Maps: "Name\nAddress\nhttps://maps.app.goo.gl/…"
+function parseShared(text) {
+  const coord = text.match(/(?:[@=]|q=|ll=|query=|destination=)(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/) || text.match(/^\s*(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})\s*$/m);
+  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l && !/^https?:\/\//i.test(l));
+  const query = lines.join(', ').replace(/https?:\/\/\S+/g, '').trim();
+  return { coord: coord ? { lat: +coord[1], lon: +coord[2] } : null, name: lines[0] || '', query };
+}
+function navigateShared(text) {
+  const p = parseShared(text);
+  if (p.coord) return nav.navigateTo({ ...p.coord, name: p.name || 'Shared place', label: p.query || p.name }, { immediate: true });
+  if (!p.query) return toast("Couldn't read that place");
+  toast(`Navigating to ${p.name || p.query}`);
+  return nav.searchAndGo(p.query, { immediate: true });
+}
+ctx.parseShared = parseShared;
 
 // Phone battery & signal: from Car-Auto Link, else from the Bluetooth phone connection.
 let linkStatusAt = 0;

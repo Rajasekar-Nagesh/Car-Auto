@@ -6,7 +6,9 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Phone battery and mobile signal, shown on the car's status bar like Android Auto. */
@@ -32,6 +34,29 @@ object PhoneStatus {
             @Suppress("MissingPermission")
             val t = tm?.dataNetworkType ?: TelephonyManager.NETWORK_TYPE_UNKNOWN
             netName(t)?.let { o.put("net", it) }
+        }
+        // Dual SIM: signal, network and carrier for every active SIM.
+        runCatching {
+            val sm = ctx.getSystemService(SubscriptionManager::class.java)
+            @Suppress("MissingPermission")
+            val subs = sm?.activeSubscriptionInfoList.orEmpty().sortedBy { it.simSlotIndex }
+            if (subs.size > 1 && tm != null) {
+                val dataSub = runCatching { SubscriptionManager.getDefaultDataSubscriptionId() }.getOrDefault(-1)
+                val arr = JSONArray()
+                subs.forEach { info ->
+                    val t = tm.createForSubscriptionId(info.subscriptionId)
+                    val o2 = JSONObject().put("slot", info.simSlotIndex + 1)
+                    runCatching { if (android.os.Build.VERSION.SDK_INT >= 28) t.signalStrength?.level?.let { o2.put("signal", it) } }
+                    runCatching {
+                        @Suppress("MissingPermission")
+                        netName(t.dataNetworkType)?.let { o2.put("net", it) }
+                    }
+                    (info.carrierName?.toString() ?: info.displayName?.toString())?.takeIf { it.isNotBlank() }?.let { o2.put("carrier", it) }
+                    o2.put("data", info.subscriptionId == dataSub)
+                    arr.put(o2)
+                }
+                o.put("sims", arr)
+            }
         }
         runCatching {
             val cm = ctx.getSystemService(ConnectivityManager::class.java)
