@@ -109,6 +109,16 @@ class MainActivity : Activity() {
 
     /** carauto://pair?code=ABCD-1234[&srv=...] from the car's QR code or the web remote's "Open in app" button. */
     private fun handleIntent(intent: Intent?) {
+        // A place shared from Google Maps (or any app): navigate there on the car.
+        if (intent?.action == Intent.ACTION_SEND) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+            if (text.isNotEmpty()) {
+                LinkService.share(this, text)
+                Toast.makeText(this, "Sending to your car…", Toast.LENGTH_SHORT).show()
+                if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) moveTaskToBack(true)
+            }
+            return
+        }
         val data = intent?.data ?: return
         if (data.scheme != "carauto") return
         val pairing = Prefs.parsePairing(data.toString()) ?: return

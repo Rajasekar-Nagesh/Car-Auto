@@ -449,12 +449,32 @@ export function createMusic(ctx) {
       (tab === 'files' ? '<div class="pad"><label class="btn" for="file-input">Choose different files</label></div>' : '');
   }
 
+  // Why the phone's music isn't showing: what's connected and what's missing.
+  function showPhoneMusicHelp() {
+    const bt = nativeApp.bluetoothLinkAvailable?.();
+    const access = nativeApp.btInfoAllowed?.();
+    const lines = [
+      "Your phone's music shows here when Car-Auto Link on the phone is connected.",
+      '',
+      `• Car-Auto Link: not connected. Open it on your phone and tap Connect.`,
+      bt === false
+        ? "• Bluetooth link: this stereo doesn't let apps use its Bluetooth, so Link can't connect over Bluetooth here. Turn on your phone's hotspot and connect the stereo's Wi-Fi to it — Link then connects over Wi-Fi."
+        : '• Bluetooth link: ready on the stereo.',
+      access ? "• Song info from the stereo's Bluetooth app: allowed (some stereos don't share it)." : "• Song info from the stereo's Bluetooth app: not allowed yet.",
+    ];
+    if (!access && nativeApp.allowBtInfo) {
+      if (confirm(lines.join('\n') + '\n\nOK = allow song info on the stereo now (turn on notification access for Car-Auto Dash).')) nativeApp.allowBtInfo();
+    } else {
+      alert(lines.join('\n'));
+    }
+  }
+
   let lastSrc = '';
   function render() {
     const d = display();
     const name = d?.name || 'Nothing playing';
-    const needsAccess = !d && nativeApp?.btInfoAllowed && !nativeApp.btInfoAllowed() && !ctx.phoneLink?.available();
-    const sub = d ? d.sub : needsAccess ? "Tap to show your phone's music here" : 'Tap to choose music';
+    const noLink = !d && nativeApp && !ctx.phoneLink?.available();
+    const sub = d ? d.sub : noLink ? 'Phone not linked · tap for help' : 'Tap to choose music';
     el.title.forEach((n) => { n.textContent = name; });
     el.sub.forEach((n) => { n.textContent = sub; });
     const artKey = d?.art || d?.kind || '';
@@ -536,8 +556,8 @@ export function createMusic(ctx) {
     if (b) { ({ toggle, next, prev }[b.dataset.media])?.(); return; }
     if (e.target.closest('#media-card')) {
       // Nothing showing and the stereo can't see the phone's music yet: ask for access.
-      if (!display() && nativeApp?.btInfoAllowed && !nativeApp.btInfoAllowed() && !ctx.phoneLink?.available()) {
-        if (confirm("Show what plays on your phone (YouTube, Spotify, Bluetooth…) here?\n\nNext screen: turn on notification access for Car-Auto Dash, then come back.")) nativeApp.allowBtInfo();
+      if (!display() && nativeApp && !ctx.phoneLink?.available()) {
+        showPhoneMusicHelp();
         return;
       }
       ctx.showView('music');

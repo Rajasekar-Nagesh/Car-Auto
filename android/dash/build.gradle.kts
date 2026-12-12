@@ -23,8 +23,8 @@ android {
         applicationId = "app.carauto.dash"
         minSdk = 21
         targetSdk = 34
-        versionCode = 16
-        versionName = "2.5"
+        versionCode = 17
+        versionName = "2.6"
         // Offline voice engine ships native code: only the two CPU types car stereos use.
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }

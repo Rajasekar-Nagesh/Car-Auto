@@ -328,6 +328,15 @@ async function mockNetwork(context) {
     await car.click('#media-card [data-media=next]');
     await linkPage.waitForFunction(() => window.__log.includes('media:next'));
     check(true, 'car next-track controls the phone app');
+    // Google Maps navigating on the phone → turn shown on the car map
+    await linkPage.evaluate(() => window.carautoNative.onEvent({ type: 'phoneNav', active: true, app: 'Google Maps', title: '200 m', text: 'Turn right onto MG Road', sub: '12 min · 4.3 km · 3:05 pm', icon: null }));
+    if (await car.isVisible('#btn-stop-nav')) await car.click('#btn-stop-nav'); // Car-Auto's own route would take priority
+    await car.waitForSelector('#phone-nav:not([hidden])');
+    check((await car.textContent('#phone-nav')).includes('Turn right onto MG Road') && (await car.textContent('#phone-nav')).includes('Google Maps'), "Google Maps directions from the phone shown on the car");
+    await car.screenshot({ path: `${SHOTS}/car-phone-nav.png` });
+    await linkPage.evaluate(() => window.carautoNative.onEvent({ type: 'phoneNav', active: false }));
+    await car.waitForSelector('#phone-nav', { state: 'hidden' });
+    check(true, 'directions banner goes away when Google Maps stops navigating');
 
     await car.click('.rail [data-view=phone]');
     await car.waitForFunction(() => document.querySelector('#contact-list').textContent.includes('Alice'));
@@ -488,7 +497,18 @@ async function mockNetwork(context) {
     // Phone battery and signal on the rail (from the Bluetooth phone connection)
     await dash.evaluate(() => window.carautoNative.onEvent({ type: 'phoneStatus', from: 'bluetooth', signal: 3, battery: 80 }));
     check((await dash.textContent('#rail-status')).includes('80%') && await dash.isVisible('#rail-status .sig'), 'phone signal and battery shown on the rail');
+    await dash.evaluate(() => window.carauto.ctx.bus.emit('phone:status', { from: 'link', battery: 64, charging: true, sims: [{ slot: 1, signal: 4, net: '5G', carrier: 'Jio' }, { slot: 2, signal: 2, net: '4G', carrier: 'Airtel' }] }));
+    check(await dash.locator('#rail-status .sig').count() === 2 && (await dash.textContent('#rail-status')).includes('5G'), 'dual SIM: signal bars for both SIMs');
     await dash.screenshot({ path: `${SHOTS}/dash-aa-layout.png` });
+
+    // Google Maps navigating on the phone: turns shown on the car
+    await dash.evaluate(() => window.carauto.ctx.bus.emit('phone:linked', true));
+    const shared = await dash.evaluate(() => [
+      window.carauto.ctx.parseShared('Lalbagh Botanical Garden\nMavalli, Bengaluru, Karnataka\nhttps://maps.app.goo.gl/abc123'),
+      window.carauto.ctx.parseShared('https://www.google.com/maps/search/?api=1&query=12.9507,77.5848'),
+    ]);
+    check(shared[0].query === 'Lalbagh Botanical Garden, Mavalli, Bengaluru, Karnataka' && !shared[0].coord
+      && shared[1].coord && Math.abs(shared[1].coord.lat - 12.9507) < 1e-6, 'place shared from Google Maps is understood (name/address or coordinates)');
 
     // Stereo Home button returns to the dashboard
     await dash.click('.taskbar [data-view=apps]');

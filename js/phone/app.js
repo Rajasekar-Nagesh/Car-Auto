@@ -29,6 +29,8 @@ window.carautoNative = {
     else if (ev.type === 'lanFound') client.lanFound(ev.addr);
     else if (ev.type === 'btLink') client.btEvent(ev);
     else if (ev.type === 'carWifi') client.carWifiEvent(ev);
+    else if (ev.type === 'phoneNav') client.send({ t: 'phoneNav', nav: ev });
+    else if (ev.type === 'share') sendShare();
   },
 };
 
@@ -60,8 +62,18 @@ function pushPhoneStatus(force = false) {
 }
 setInterval(() => pushPhoneStatus(), 20000);
 
+// A place shared to Car-Auto Link (e.g. from Google Maps): navigate there on the car.
+function sendShare() {
+  if (!native?.takeShare || !client?.connected) return;
+  const text = native.takeShare();
+  if (text) client.send({ t: 'navShare', text });
+}
+
 function pushNativeState() {
   pushPhoneStatus(true);
+  sendShare();
+  const pnav = native.getPhoneNav ? parseJson(native.getPhoneNav(), null) : null;
+  if (pnav) client.send({ t: 'phoneNav', nav: pnav });
   client.send({ t: 'phoneMedia', media: parseJson(native.getMedia(), null) });
   const call = parseJson(native.getCall(), null);
   if (call && call.state !== 'idle') client.send({ t: 'phoneCall', ...call });

@@ -18,6 +18,13 @@ class NotifListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val n = sbn.notification ?: return
         if (n.category == Notification.CATEGORY_CALL) PhoneHub.onCallNotification(n)
-        else if (LinkService.running) Messages.onNotification(applicationContext, sbn)
+        else if (LinkService.running) {
+            PhoneNav.onPosted(applicationContext, sbn)
+            Messages.onNotification(applicationContext, sbn)
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        PhoneNav.onRemoved(sbn)
     }
 }

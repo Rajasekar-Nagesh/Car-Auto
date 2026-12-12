@@ -154,14 +154,17 @@ export function createHome(ctx) {
     const s = status;
     let html = '';
     if (s && (s.signal != null || s.battery != null)) {
-      if (s.signal != null) html += `<span class="st-sig">${bars(s.signal)}${s.net ? `<small>${escapeHtml(s.net)}</small>` : ''}</span>`;
+      if (Array.isArray(s.sims) && s.sims.length > 1) {
+        // Dual SIM: one set of bars per SIM, labelled 1 / 2
+        html += s.sims.map((sim) => `<span class="st-sig" title="${escapeHtml(sim.carrier || `SIM ${sim.slot}`)}"><small class="sim-no">${escapeHtml(String(sim.slot))}</small>${bars(sim.signal ?? 0)}${sim.net ? `<small>${escapeHtml(sim.net)}</small>` : ''}</span>`).join('');
+      } else if (s.signal != null) html += `<span class="st-sig">${bars(s.signal)}${s.net ? `<small>${escapeHtml(s.net)}</small>` : ''}</span>`;
       if (s.battery != null) html += `<span class="st-bat">${battery(s.battery, s.charging)}</span>`;
     } else if (linkCount) {
       html = PHONE_IC;
     }
     railStatus.innerHTML = html;
     railStatus.classList.toggle('on', !!linkCount || !!s);
-    railStatus.title = s ? [s.carrier, s.net, s.battery != null ? `Battery ${s.battery}%` : ''].filter(Boolean).join(' · ') : linkCount ? 'Phone connected' : 'No phone connected';
+    railStatus.title = s ? [s.sims?.length > 1 ? s.sims.map((x) => x.carrier).filter(Boolean).join(' + ') : s.carrier, s.net, s.battery != null ? `Battery ${s.battery}%` : ''].filter(Boolean).join(' · ') : linkCount ? 'Phone connected' : 'No phone connected';
   }
   ctx.bus.on('link', ({ count }) => { linkCount = count; renderStatus(); });
   ctx.bus.on('phone:status', (s) => { status = s; renderStatus(); });

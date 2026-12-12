@@ -41,6 +41,7 @@ class LinkService : Service() {
         createChannel()
         startInForeground("Connecting to car…")
         running = true
+        instance = this
         wakeLock = getSystemService(PowerManager::class.java)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CarAuto:link")
             ?.apply { acquire(12 * 60 * 60 * 1000L) }
@@ -67,6 +68,7 @@ class LinkService : Service() {
 
     override fun onDestroy() {
         running = false
+        instance = null
         PhoneHub.listener = null
         PhoneHub.stopMedia()
         PhoneHub.stopCalls(this)
@@ -129,7 +131,7 @@ class LinkService : Service() {
         web = w
     }
 
-    private fun sendToPage(event: JSONObject) {
+    fun sendToPage(event: JSONObject) {
         main.post { web?.evaluateJavascript("window.carautoNative&&window.carautoNative.onEvent($event)", null) }
     }
 
@@ -196,6 +198,14 @@ class LinkService : Service() {
         fun callAction(action: String) {
             main.post { PhoneHub.callAction(ctx, action) }
         }
+
+        /** Google Maps navigation currently shown on the phone (or "null"). */
+        @JavascriptInterface
+        fun getPhoneNav(): String = PhoneNav.current?.toString() ?: "null"
+
+        /** A place shared to Car-Auto Link (e.g. from Google Maps), waiting to be sent to the car. */
+        @JavascriptInterface
+        fun takeShare(): String = pendingShare.also { pendingShare = "" }
 
         @JavascriptInterface
         fun getPhoneStatus(): String = PhoneStatus.json(ctx).toString()
@@ -288,6 +298,17 @@ class LinkService : Service() {
 
         fun stop(ctx: Context) {
             ctx.stopService(Intent(ctx, LinkService::class.java))
+        }
+
+        @Volatile var pendingShare = ""
+        private var instance: LinkService? = null
+
+        /** Send a shared place/address to the car (starts the link if needed). */
+        fun share(ctx: Context, text: String) {
+            pendingShare = text
+            val svc = instance
+            if (svc != null && running) svc.sendToPage(JSONObject().put("type", "share"))
+            else start(ctx)
         }
 
         fun restart(ctx: Context) {
