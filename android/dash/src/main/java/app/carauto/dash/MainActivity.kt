@@ -231,6 +231,7 @@ class MainActivity : Activity() {
         // Note: onPause deliberately does NOT pause the WebView, so music and
         // voice guidance keep running while you use another app.
         foreground = true
+        CallOverlay.setForeground(this, true)
         web.onResume()
         web.resumeTimers()
         DashMedia.start(this) // picks up notification access granted while away
@@ -249,6 +250,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         foreground = false
+        CallOverlay.setForeground(this, false)
         super.onPause()
     }
 

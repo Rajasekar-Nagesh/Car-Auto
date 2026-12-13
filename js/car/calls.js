@@ -31,9 +31,13 @@ export function createCalls(ctx) {
     const prev = state;
     state = ev.state || 'idle';
     if (state !== 'idle') callSource = ev.source === 'stereo' ? 'stereo' : 'phone';
-    // The stereo's own call screen pops up over Car-Auto: come back on top.
-    if (state !== 'idle' && prev !== state) window.CarAutoNative?.bringToFront?.();
     const name = displayName(ev);
+    const nat = window.CarAutoNative;
+    // Car-Auto's call card floats over every app, including the stereo's own
+    // call screen. Without "display over other apps", come back on top instead.
+    if (nat?.callOverlay && nat.overlayAllowed?.()) {
+      nat.callOverlay(JSON.stringify({ state, name, number: ev.number || '', since: ev.since || Date.now() }));
+    } else if (state !== 'idle' && prev !== state) nat?.bringToFront?.();
     document.body.classList.toggle('in-call', state !== 'idle');
     if (state === 'ringing') {
       el.avatar.textContent = name.charAt(0).toUpperCase();
