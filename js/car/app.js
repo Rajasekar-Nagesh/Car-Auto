@@ -428,8 +428,13 @@ function startLink() {
     bus.emit('link', { count, state: linkState });
     if (nativeLinkId && !host.clients.has(nativeLinkId)) {
       nativeLinkId = null;
-      music.setPhoneMedia(null);
-      bus.emit('phone:linked', false);
+      // Short drop-outs (Wi-Fi/Bluetooth reconnects) don't blank the screen.
+      clearTimeout(ctx._unlinkTimer);
+      ctx._unlinkTimer = setTimeout(() => {
+        if (nativeLinkId) return;
+        music.setPhoneMedia(null, { clear: true });
+        bus.emit('phone:linked', false);
+      }, 15000);
     }
   });
   host.on('join', ({ send }) => {
@@ -471,6 +476,7 @@ function handlePhoneMessage(msg, reply, id) {
         if (w.ssid) reply({ t: 'carWifi', ssid: w.ssid, pass: w.pass });
       }
       if (msg.caps?.native && nativeLinkId !== id) {
+        clearTimeout(ctx._unlinkTimer);
         const moved = nativeLinkId && host?.clients.has(nativeLinkId);
         nativeLinkId = id;
         if (moved) toast(`${msg.name || 'Phone'} moved to Wi-Fi`);

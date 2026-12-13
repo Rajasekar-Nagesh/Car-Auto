@@ -219,8 +219,15 @@ export function createMusic(ctx) {
   };
 
   // Called whenever the phone reports what it is playing (or null when nothing).
-  function setPhoneMedia(m) {
+  // m === null from the phone (between songs, app switching) keeps the last
+  // song on screen as paused, like Android Auto; { clear: true } removes it.
+  function setPhoneMedia(m, { clear = false } = {}) {
     if (!m || !m.title) {
+      if (!clear && phoneMedia && !phoneMedia.keysOnly) {
+        phoneMedia = { ...phoneMedia, playing: false };
+        render();
+        return;
+      }
       phoneMedia = null;
       if (source === 'phone') source = 'local';
       render();

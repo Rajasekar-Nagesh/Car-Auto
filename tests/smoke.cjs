@@ -372,6 +372,9 @@ async function mockNetwork(context) {
     await linkPage.evaluate(() => window.carautoNative.onEvent({ type: 'media', media: { title: 'Song B', artist: 'Artist B', app: 'YouTube Music', playing: true, duration: 0, position: 0, artKey: 'b' } }));
     await car.waitForFunction(() => document.querySelector('#media-card [data-np=title]').textContent === 'Song B');
     check(true, 'track changes on the phone update the car');
+    await linkPage.evaluate(() => window.carautoNative.onEvent({ type: 'media', media: null }));
+    await car.waitForTimeout(300);
+    check(await car.textContent('#media-card [data-np=title]') === 'Song B', 'a gap between songs keeps the last song on screen (no flicker to "Nothing playing")');
     await car.screenshot({ path: `${SHOTS}/car-phone-media.png` });
     // Standard edition of the phone app: controls only, no track info
     await linkPage.evaluate(() => window.carautoNative.onEvent({ type: 'media', media: { title: 'Music on your phone', artist: '', app: 'Phone', playing: false, duration: 0, keysOnly: true, artKey: 'keys', art: null } }));

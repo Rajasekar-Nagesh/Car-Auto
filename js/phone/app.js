@@ -31,6 +31,7 @@ window.carautoNative = {
     else if (ev.type === 'carWifi') client.carWifiEvent(ev);
     else if (ev.type === 'phoneNav') client.send({ t: 'phoneNav', nav: ev });
     else if (ev.type === 'share') sendShare();
+    else if (ev.type === 'phoneStatus') { lastPhoneStatus = JSON.stringify(ev.status); client.send({ t: 'phoneStatus', status: ev.status }); }
   },
 };
 
