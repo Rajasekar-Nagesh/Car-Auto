@@ -271,7 +271,7 @@ export class PhoneClient extends Base {
     if (this.connected) this._rawSend(msg);
     else {
       // keep only the latest GPS fix / volume in the queue
-      if (['gps', 'media', 'phoneMedia', 'phoneCall'].includes(msg.t)) this.queue = this.queue.filter((m) => m.t !== msg.t || (msg.t === 'media' && m.cmd !== msg.cmd));
+      if (['gps', 'media', 'phoneMedia', 'phoneCall', 'phoneStatus', 'phoneNav'].includes(msg.t)) this.queue = this.queue.filter((m) => m.t !== msg.t || (msg.t === 'media' && m.cmd !== msg.cmd));
       this.queue.push(msg);
     }
   }

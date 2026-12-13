@@ -11,6 +11,7 @@ import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
@@ -53,6 +54,7 @@ object PhoneHub {
     private var lastArtKey = ""
     private var lastArt: String? = null
     private var pushPending = false
+    private var lastPushed = ""
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
         pick(list ?: emptyList())
@@ -101,18 +103,51 @@ object PhoneHub {
             msm.addOnActiveSessionsChangedListener(sessionsListener, component, main)
             pick(msm.getActiveSessions(component))
         } catch (e: SecurityException) {
-            // Notification access not granted yet; MainActivity asks for it.
+            // Notification access not granted, or Android hasn't connected the
+            // listener yet: ask Android to connect it again.
+            runCatching { android.service.notification.NotificationListenerService.requestRebind(component) }
         }
+        main.removeCallbacks(poll)
+        main.postDelayed(poll, 5000)
     }
 
     fun stopMedia() {
+        main.removeCallbacks(poll)
+        watched.values.forEach { runCatching { it.unregisterCallback(anyCallback) } }
+        watched.clear()
         runCatching { sessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
         controller?.unregisterCallback(controllerCallback)
         controller = null
     }
 
+    // Every app's player is watched, so whichever starts playing (YouTube,
+    // Spotify, any app) is picked up straight away.
+    private val watched = HashMap<MediaSession.Token, MediaController>()
+    private val anyCallback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) = repick()
+        override fun onMetadataChanged(metadata: MediaMetadata?) = repick()
+    }
+    private var lastSessions: List<MediaController> = emptyList()
+
+    private fun repick() {
+        val ctx = appContext ?: return
+        val msm = sessionManager ?: return
+        runCatching { pick(msm.getActiveSessions(listenerComponent(ctx))) }.onFailure { pick(lastSessions) }
+    }
+
     private fun pick(list: List<MediaController>) {
-        val best = list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: list.firstOrNull()
+        val mine = appContext?.packageName
+        val sessions = list.filter { it.packageName != mine }
+        lastSessions = sessions
+        // watch them all
+        val tokens = sessions.map { it.sessionToken }.toSet()
+        watched.keys.filter { it !in tokens }.forEach { t -> watched.remove(t)?.let { runCatching { it.unregisterCallback(anyCallback) } } }
+        sessions.forEach { c -> if (c.sessionToken !in watched) { watched[c.sessionToken] = c; runCatching { c.registerCallback(anyCallback, main) } } }
+        // playing first, then one with a title, then the most recent
+        val best = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING || it.playbackState?.state == PlaybackState.STATE_BUFFERING }
+            ?: (if (controller?.sessionToken in tokens) controller else null)
+            ?: sessions.firstOrNull { it.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) != null }
+            ?: sessions.firstOrNull()
         if (best?.sessionToken != controller?.sessionToken) {
             controller?.unregisterCallback(controllerCallback)
             controller = best
@@ -121,13 +156,31 @@ object PhoneHub {
         schedulePush()
     }
 
+    /** True when Android lets Car-Auto Link read other apps' players (notification access). */
+    fun canSeeMedia(ctx: Context): Boolean = runCatching {
+        ctx.getSystemService(MediaSessionManager::class.java)?.getActiveSessions(listenerComponent(ctx)); true
+    }.getOrDefault(false)
+
+    // Safety net: re-check every 5 s while the link runs (some phones skip callbacks).
+    private val poll = object : Runnable {
+        override fun run() {
+            if (!LinkService.running) return
+            repick()
+            main.postDelayed(this, 5000)
+        }
+    }
+
     private fun schedulePush() {
         if (pushPending) return
         pushPending = true
         main.postDelayed({
             pushPending = false
             val ctx = appContext ?: return@postDelayed
-            listener?.invoke(JSONObject().put("type", "media").put("media", mediaJson(ctx, false) ?: JSONObject.NULL))
+            val m = mediaJson(ctx, false) ?: if (!canSeeMedia(ctx)) keysOnlyMedia().put("noAccess", true) else null
+            val sig = m?.let { "${it.optString("title")}|${it.optString("artist")}|${it.optBoolean("playing")}|${it.optLong("position") / 5000}|${it.has("art")}" } ?: "null"
+            if (sig == lastPushed) return@postDelayed
+            lastPushed = sig
+            listener?.invoke(JSONObject().put("type", "media").put("media", m ?: JSONObject.NULL))
         }, 250)
     }
 
@@ -138,7 +191,8 @@ object PhoneHub {
     @Synchronized
     fun mediaJson(ctx: Context, forceArt: Boolean): JSONObject? {
         PhonePlayer.json()?.let { return it }
-        val c = controller ?: return null
+        val c = controller?.takeIf { it.metadata != null }
+            ?: lastSessions.firstOrNull { it.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) != null } ?: return null
         val md = c.metadata ?: return null
         val title = md.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: return null

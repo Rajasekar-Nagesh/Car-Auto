@@ -54,6 +54,7 @@ class LinkService : Service() {
         }
         if (Prefs.code(this) == null) findCarOverBluetooth() else startWebView()
         PhoneHub.listener = { event -> sendToPage(event) }
+        startStatusUpdates()
         PhoneHub.startMedia(this)
         PhoneHub.startCalls(this)
     }
@@ -69,6 +70,8 @@ class LinkService : Service() {
     override fun onDestroy() {
         running = false
         instance = null
+        main.removeCallbacks(statusPoll)
+        runCatching { unregisterReceiver(batteryReceiver) }
         PhoneHub.listener = null
         PhoneHub.stopMedia()
         PhoneHub.stopCalls(this)
@@ -82,6 +85,41 @@ class LinkService : Service() {
         updateStatus("Stopped", notify = false)
         super.onDestroy()
     }
+
+    // ---- Live phone battery & signal for the car (native timer: not slowed down in the background) ----
+    private var lastStatus = ""
+    private val statusPoll = object : Runnable {
+        override fun run() {
+            if (!running) return
+            pushStatus()
+            main.postDelayed(this, 5000)
+        }
+    }
+    private val batteryReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = pushStatus()
+    }
+
+    private fun pushStatus() {
+        val s = runCatching { PhoneStatus.json(this).toString() }.getOrNull() ?: return
+        if (s == lastStatus) return
+        lastStatus = s
+        sendToPage(JSONObject().put("type", "phoneStatus").put("status", JSONObject(s)))
+    }
+
+    private fun startStatusUpdates() {
+        runCatching {
+            val f = android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+            }
+            registerReceiver(batteryReceiver, f)
+        }
+        main.postDelayed(statusPoll, 3000)
+    }
+
+    /** Called by the page when (re)connected: send the current status again. */
+    fun resendStatus() { lastStatus = ""; pushStatus() }
 
     /** No QR code or code typed: find the car stereo this phone is paired with over Bluetooth. */
     private fun findCarOverBluetooth() {

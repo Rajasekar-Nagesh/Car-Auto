@@ -60,6 +60,21 @@ class MainActivity : Activity() {
     private var btAddresses: List<String?> = emptyList()
 
     private var userDisconnected = false
+    private lateinit var mediaLine: TextView
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+
+    // What Link can see playing right now (what the car will show).
+    private val mediaTick = object : Runnable {
+        override fun run() {
+            val m = runCatching { PhoneHub.mediaJson(this@MainActivity, false) }.getOrNull()
+            mediaLine.text = when {
+                !PhoneHub.canSeeMedia(this@MainActivity) -> "♪ Can't see your music: allow Notification access below"
+                m != null -> "♪ ${if (m.optBoolean("playing")) "Playing" else "Paused"}: ${m.optString("title")} (${m.optString("app")})"
+                else -> "♪ No music playing that Link can see"
+            }
+            ui.postDelayed(this, 3000)
+        }
+    }
     private fun hasBluetoothPermission() = Build.VERSION.SDK_INT < 31 || has(Manifest.permission.BLUETOOTH_CONNECT)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,6 +102,9 @@ class MainActivity : Activity() {
         if (!LinkService.running && !userDisconnected && hasBluetoothPermission()) runCatching { LinkService.start(this) }
         refreshAccess()
         loadBluetoothDevices()
+        PhoneHub.startMedia(this) // so the line below works even before connecting
+        ui.removeCallbacks(mediaTick)
+        ui.post(mediaTick)
     }
 
     /** Green when connected, red for problems, grey otherwise. */
@@ -103,6 +121,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        ui.removeCallbacks(mediaTick)
         LinkService.statusListener = null
         super.onPause()
     }
@@ -187,6 +206,8 @@ class MainActivity : Activity() {
         root.addView(text("Shows this phone's music, calls and contacts on your Car-Auto car screen — like Android Auto.", 15f, color = muted))
         status = text("Not connected", 16f, true, Color.rgb(0x6d, 0xd5, 0x8c))
         root.addView(status)
+        mediaLine = text("", 13f, color = muted)
+        root.addView(mediaLine)
 
         section("1. Connect to your car", root)
         root.addView(text("Uses the Bluetooth pairing your phone already has with the stereo (the one you use for calls). Open Car-Auto on the stereo, then tap Connect. No code needed.", 14f, color = muted))
