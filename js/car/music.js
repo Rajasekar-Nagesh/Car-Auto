@@ -130,13 +130,20 @@ export function createMusic(ctx) {
   // Runs when the phone connects over Bluetooth, starts playing, or you press play
   // on phone music here. Skipped when the stereo's Bluetooth app is already
   // reporting playback (the sound is already on) or Car-Auto's own radio plays.
+  // Only once per trip (when the phone connects, or the first time it plays):
+  // after that the stereo stays on Bluetooth audio, and opening its Bluetooth
+  // page again each time would just interrupt you.
   let lastBtSwitch = 0;
+  let switchedThisTrip = false;
+  function newBluetoothSession() { switchedThisTrip = false; }
   function ensureBluetoothAudio({ reason = 'play' } = {}) {
     if (!nativeApp?.switchToBluetooth || ctx.settings.autoBtAudio === false) return false;
+    if (switchedThisTrip) return false;
     if (btMedia?.playing && Date.now() - (btMedia.receivedAt || 0) < 20000) return false;
     if (source === 'local' && !audio.paused) return false;
     if (Date.now() - lastBtSwitch < 45000) return false;
     lastBtSwitch = Date.now();
+    switchedThisTrip = true;
     if (!nativeApp.switchToBluetooth()) return false;
     toast(reason === 'connected' ? 'Phone connected: switching the stereo to Bluetooth audio…' : 'Switching the stereo to Bluetooth audio…');
     return true;
@@ -600,6 +607,7 @@ export function createMusic(ctx) {
     openTab(name) { tab = name; renderTabs(); if (name === 'browse' && !browseRows.length) loadBrowse(); else renderList(); },
     setPhoneMedia,
     ensureBluetoothAudio,
+    newBluetoothSession,
     setBtMedia,
     useBluetooth,
     getState: () => {

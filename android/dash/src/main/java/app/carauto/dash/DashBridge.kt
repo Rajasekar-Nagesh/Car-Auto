@@ -116,6 +116,17 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
         override fun onReceive(context: Context, intent: Intent) {
             val x = intent.extras ?: return
             val o = JSONObject().put("type", "phoneStatus").put("from", "bluetooth")
+            if (intent.action == "android.bluetooth.headsetclient.profile.action.AG_CALL_CHANGED") {
+                @Suppress("DEPRECATION")
+                val call = x.get("android.bluetooth.headsetclient.extra.CALL") ?: return
+                val st = runCatching { call.javaClass.getMethod("getState").invoke(call) as Int }.getOrNull() ?: return
+                val number = runCatching { call.javaClass.getMethod("getNumber").invoke(call) as? String }.getOrNull().orEmpty()
+                // BluetoothHeadsetClientCall: 0 active, 1 held, 2 dialing, 3 alerting, 4 incoming, 5 waiting, 7 terminated
+                val state = when (st) { 4, 5 -> "ringing"; 0, 1 -> "active"; 2, 3 -> "dialing"; else -> "idle" }
+                emit(JSONObject().put("type", "stereoCall").put("state", state).put("number", number).put("name", "")
+                    .put("since", System.currentTimeMillis()).put("from", "hfp"))
+                return
+            }
             if (intent.action == "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED") {
                 val b = x.getInt("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
                 if (b < 0) return
@@ -140,11 +151,25 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
             val f = android.content.IntentFilter().apply {
                 addAction("android.bluetooth.headsetclient.profile.action.AG_EVENT")
                 addAction("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED")
+                addAction("android.bluetooth.headsetclient.profile.action.AG_CALL_CHANGED")
+            }
+            CallOverlay.onAction = { a ->
+                if (a == "open") StereoCalls.bringToFront(activity)
+                else emit(JSONObject().put("type", "callOverlay").put("action", a))
             }
             if (Build.VERSION.SDK_INT >= 33) activity.registerReceiver(agReceiver, f, Context.RECEIVER_EXPORTED)
             else activity.registerReceiver(agReceiver, f)
         }
     }
+
+    /** Car-Auto's floating call card over other apps (the stereo's own call screen). */
+    @JavascriptInterface
+    fun callOverlay(json: String) {
+        runCatching { CallOverlay.update(activity, JSONObject(json)) }
+    }
+
+    @JavascriptInterface
+    fun overlayAllowed(): Boolean = CallOverlay.allowed(activity)
 
     @JavascriptInterface
     fun btInfoAllowed(): Boolean = DashMedia.hasAccess(activity)
@@ -191,6 +216,14 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
                 }
                 DashMedia.start(activity)
             }, 1800)
+            // Some stereos open their Bluetooth page slowly: make sure we're back.
+            main.postDelayed({
+                if (!activity.foreground) runCatching {
+                    activity.startActivity(
+                        Intent(activity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }, 3800)
         }
         return true
     }
@@ -476,6 +509,7 @@ class DashBridge(private val activity: MainActivity, private val web: WebView) {
     }
 
     fun release() {
+        CallOverlay.hide(activity)
         runCatching { activity.unregisterReceiver(agReceiver) }
         lan.stop()
         bt.stop()

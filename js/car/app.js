@@ -146,6 +146,8 @@ bus.on('notify', ({ from, text }) => showMessage(from, text, { silent: true }));
 // Steering-wheel / hardware media keys forwarded by the Android app.
 // Calls seen by the stereo's own Bluetooth phone app (used when Car-Auto Link isn't
 // connected; when it is, Link's richer call events drive the call screen).
+// Buttons on the floating call card (shown over other apps)
+bus.on('native:callOverlay', ({ action }) => calls.action(action));
 bus.on('native:stereoCall', (ev) => {
   if (!ctx.phoneLink.available()) bus.emit('phone:call', { ...ev, source: 'stereo' });
   else if (ev.state !== 'idle') native?.bringToFront?.();
@@ -160,6 +162,7 @@ bus.on('native:btmedia', ({ media }) => music.setBtMedia(media));
 // Phone connected over Bluetooth: put the stereo on Bluetooth audio right away,
 // so music from any phone app plays without opening the Bluetooth music app.
 bus.on('native:btConnected', () => {
+  music.newBluetoothSession();
   clearTimeout(ctx._btSwitch);
   ctx._btSwitch = setTimeout(() => music.ensureBluetoothAudio({ reason: 'connected' }), 2500);
 });
@@ -663,6 +666,14 @@ bus.on('native:home', () => {
   if (currentView !== 'home') showView('home');
   $('#reply-sheet').hidden = true;
 });
+// Ask once for "display over other apps" so Car-Auto's call card can cover
+// the stereo's own call screen.
+if (native?.overlayAllowed && !native.overlayAllowed() && !store.get('askedOverlay', false)) {
+  setTimeout(() => {
+    store.set('askedOverlay', true);
+    if (confirm("Show Car-Auto's call screen instead of the stereo's own?\n\nNext screen: allow Car-Auto Dash to display over other apps.")) native.openSettings('overlay');
+  }, 14000);
+}
 if (native?.isDefaultHome && !native.isDefaultHome() && !store.get('askedHome', false)) {
   setTimeout(() => {
     store.set('askedHome', true);

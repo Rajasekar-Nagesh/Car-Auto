@@ -463,6 +463,8 @@ async function mockNetwork(context) {
         bluetoothAppName: () => 'BT Music',
         switchToBluetooth: () => { window.__log.push('bt:switch'); return true; },
         isDefaultHome: () => true,
+        overlayAllowed: () => true,
+        callOverlay: (j) => window.__log.push(`overlay:${JSON.parse(j).state}`),
         hotspotInfo: () => JSON.stringify({ ssid: 'CarStereo', pass: 'secret123', on: true }),
       };
     }, `data:image/png;base64,${PNG.toString('base64')}`);
@@ -523,6 +525,9 @@ async function mockNetwork(context) {
     await dash.evaluate(() => window.carautoNative.onEvent({ type: 'btConnected', name: 'Phone' }));
     await dash.waitForTimeout(3000);
     check((await dash.evaluate((n) => window.__log.slice(n), btBefore)).includes('bt:switch'), 'phone connecting over Bluetooth switches the stereo to Bluetooth audio');
+    // ...but only once per trip: playing again later doesn't open the stereo's Bluetooth page again
+    const again = await dash.evaluate(() => window.carauto.ctx.music.ensureBluetoothAudio());
+    check(again === false, "the stereo's Bluetooth page isn't opened again on every song");
 
     // A phone on the Bluetooth link gets the stereo's Wi-Fi; one already on Wi-Fi doesn't
     const wBefore = await dash.evaluate(() => window.__log.length);
@@ -692,7 +697,7 @@ async function mockNetwork(context) {
     await dash.evaluate(() => window.carautoNative.onEvent({ type: 'stereoCall', state: 'ringing', name: 'Stereo Sam', number: '5550101' }));
     await dash.waitForSelector('#call-overlay:not([hidden])');
     let clog = (await dash.evaluate(() => window.__log)).slice(logStart);
-    check((await dash.textContent('#call-name')) === 'Stereo Sam' && clog.includes('front'), "stereo's incoming call: Car-Auto comes back on top with its call screen");
+    check((await dash.textContent('#call-name')) === 'Stereo Sam' && clog.includes('overlay:ringing'), "stereo's incoming call: Car-Auto's call card floats over the stereo's own call screen");
     await dash.click('[data-call=answer]');
     clog = (await dash.evaluate(() => window.__log)).slice(logStart);
     check(clog.includes('stereo-call:answer'), "Answer works through the stereo's phone app");
