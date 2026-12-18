@@ -68,7 +68,9 @@ class MainActivity : Activity() {
         override fun run() {
             val m = runCatching { PhoneHub.mediaJson(this@MainActivity, false) }.getOrNull()
             mediaLine.text = when {
-                !PhoneHub.canSeeMedia(this@MainActivity) -> "♪ Can't see your music: allow Notification access below"
+                !PhoneHub.canSeeMedia(this@MainActivity) && hasNotificationAccess() ->
+                    "♪ Android is still blocking your music. Tap here, turn Car-Auto Link's notification access OFF and ON again."
+                !PhoneHub.canSeeMedia(this@MainActivity) -> "♪ Can't see your music. Tap here → turn on Notification access for Car-Auto Link"
                 m != null -> "♪ ${if (m.optBoolean("playing")) "Playing" else "Paused"}: ${m.optString("title")} (${m.optString("app")})"
                 else -> "♪ No music playing that Link can see"
             }
@@ -206,7 +208,10 @@ class MainActivity : Activity() {
         root.addView(text("Shows this phone's music, calls and contacts on your Car-Auto car screen — like Android Auto.", 15f, color = muted))
         status = text("Not connected", 16f, true, Color.rgb(0x6d, 0xd5, 0x8c))
         root.addView(status)
-        mediaLine = text("", 13f, color = muted)
+        mediaLine = text("", 14f, true, Color.rgb(0xfd, 0xd6, 0x63)).apply {
+            // Tap: straight to the setting that lets Link see what's playing.
+            setOnClickListener { if (!PhoneHub.canSeeMedia(this@MainActivity)) openNotificationAccess() }
+        }
         root.addView(mediaLine)
 
         section("1. Connect to your car", root)
