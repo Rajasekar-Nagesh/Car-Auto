@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # to publish the APKs under Releases
   pages: write
   id-token: write
 
@@ -40,6 +40,28 @@ jobs:
           cp -r index.html car.html phone.html sw.js manifest-*.webmanifest css js vendor icons _site/
           cp android/dash/build/outputs/apk/release/dash-release.apk _site/apk/car-auto-dash.apk
           cp android/link/build/outputs/apk/release/link-release.apk _site/apk/car-auto-link.apk
+      # Both APKs under GitHub Releases, one release per app version
+      # (e.g. "Dash 2.8 · Link 2.4"), newest marked Latest. Stable links:
+      #   …/releases/latest/download/car-auto-dash.apk
+      #   …/releases/latest/download/car-auto-link.apk
+      - name: Publish release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DASH=$(grep -oP 'versionName = "\K[^"]+' android/dash/build.gradle.kts)
+          LINK=$(grep -oP 'versionName = "\K[^"]+' android/link/build.gradle.kts)
+          TAG="dash-$DASH-link-$LINK"
+          NOTES="Car stereo: car-auto-dash.apk (Car-Auto Dash $DASH)
+          Android phone: car-auto-link.apk (Car-Auto Link $LINK)
+
+          Install over the previous version. Built from ${GITHUB_SHA::7}."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" _site/apk/car-auto-dash.apk _site/apk/car-auto-link.apk --clobber
+          else
+            gh release create "$TAG" _site/apk/car-auto-dash.apk _site/apk/car-auto-link.apk \
+              --target "$GITHUB_SHA" --title "Dash $DASH · Link $LINK" --notes "$NOTES" --latest
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

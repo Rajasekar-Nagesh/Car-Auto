@@ -95,6 +95,12 @@ GitHub builds the APKs and hosts the web app for free:
    * Stereo app: `…/apk/car-auto-dash.apk`
    * Phone app: `…/apk/car-auto-link.apk`
 
+Each deploy also publishes both APKs under **Releases** (one release per app version, the newest marked *Latest*):
+   * `https://github.com/<owner>/<repo>/releases/latest/download/car-auto-dash.apk`
+   * `https://github.com/<owner>/<repo>/releases/latest/download/car-auto-link.apk`
+
+   In a private repository these need you to be signed in to GitHub; the website links above work on any device.
+
 Every push also runs **Build Android apps**, and its run page has the two APKs under *Artifacts*.
 
 ## 2. Set up the car stereo
